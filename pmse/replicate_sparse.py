@@ -12,7 +12,9 @@ from .web_retention import sha256
 
 
 def rsync(source,destination,bandwidth=None,remote_shell=None,files_from=None,preserve_times=True,force=False,timeout=900,partial_ok=False,checksum=False):
-    cmd=['rsync','-rt','--no-perms','--no-owner','--no-group','--partial','--delay-updates',
+    # Resume previously staged transfers, but publish each complete file
+    # atomically instead of waiting for the entire bandwidth-limited batch.
+    cmd=['rsync','-rt','--no-perms','--no-owner','--no-group','--partial-dir=.~tmp~',
          '--timeout=120','--stats','--exclude=/.writer.lock',
          '--exclude=*.partial','--exclude=.~tmp~/']
     if bandwidth: cmd.append(f'--bwlimit={bandwidth}')
