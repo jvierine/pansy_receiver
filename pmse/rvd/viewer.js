@@ -197,19 +197,23 @@ async function refresh({useIndex=false}={}){
   }
   if(request!==refreshSequence)return;
   saveView(m);
-  const age=(Date.now()-m.latest_mode_us/1000)/60000;
-  $('status').textContent=m.frame_count?`${m.frame_count} observing modes · latest ${utc(m.latest_mode_us)} · ${Math.max(0,age).toFixed(0)} min behind now`:`${chosenDay} UTC · no observations delivered yet`;
-  if(m.spectra_transfer_pending)$('status').textContent+=` · complex spectra transferring for ${m.spectra_transfer_pending} modes`;
+  const total=m.frame_packets.length;
+  const ready=m.frame_packets.filter(frame=>frame.spectra_ready!==false).length;
+  const missing=total-ready;
+  $('status').textContent=`${chosenDay} UTC: ${ready} of ${total} plotted blocks ready to download`
+    +(missing?` · ${missing} blocks not yet downloadable`:'');
   const download=$('downloadSpectra');
-  download.href=`./api/download?day=${encodeURIComponent(chosenDay)}`;
+  if(ready)download.href=`./api/download?day=${encodeURIComponent(chosenDay)}`;
+  else download.removeAttribute('href');
   download.setAttribute('download',`pansy-sparse-spectra-${chosenDay}.tar`);
-  download.setAttribute('aria-disabled',m.frame_count?'false':'true');
-  download.title=`Native complex spectra and metadata for ${chosenDay} UTC (.tar)`;
-  $('status').className=age>10?'status warn':'status';$('error').textContent='';
+  download.setAttribute('aria-disabled',ready?'false':'true');
+  download.textContent=!ready?'No spectra ready':missing?'Download partial TAR':'Download spectra TAR';
+  download.title=`${ready} of ${total} plotted blocks ready for ${chosenDay} UTC`;
+  $('status').className=missing?'status warn':'status';$('error').textContent='';
   if(m.revision===revision){loaded();return;}manifest=m;
   update('Preparing echo data…');
   originalFrames=m.frame_packets;applyEchoFilter();revision=m.revision;selected=frames.length-1;$('frame').max=String(Math.max(0,selected));$('frame').value=String(Math.max(0,selected));
-  if(!frames.length){$('status').textContent=`${chosenDay} UTC · no complete 16 ms records yet`;loaded();return;}
+  if(!frames.length){loaded();return;}
   update('Drawing Rustplotlib axes…');
   await new Promise(resolve=>requestAnimationFrame(resolve));
   await mountPlots();
