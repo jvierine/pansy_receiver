@@ -124,7 +124,7 @@ class SparseStatusTests(unittest.TestCase):
 
     def test_live_monitor_no_longer_reads_xc_and_installer_requires_opt_in(self):
         root = Path(__file__).resolve().parents[1]
-        source = (root / "status_plot.py").read_text()
+        source = (root / "python/obsolete/status_plot.py").read_text()
         tree = ast.parse(source)
         live = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "plot_status")
         live_source = ast.get_source_segment(source, live)

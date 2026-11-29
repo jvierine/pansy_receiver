@@ -9,7 +9,7 @@ available for historical reproducibility.
 
 | Consumer | Dependency and disposition |
 | --- | --- |
-| `status_plot.py` | Active monitor reads XC and reports FXC lag. Must be migrated before stopping XC. New PMSE panels render independently at `/rvd/`; meteor/raw/status monitoring must continue. |
+| `monitor/publish.py` | Live numeric telemetry publisher. The retired plot publisher is retained at `python/obsolete/status_plot.py`; it no longer reads XC for live status. |
 | `paper_plot_noise.py:read_xc2_day` | Legacy dense XC-based noise/peak-range figure. Retain for historical inputs. Never give it a sparse channel or reuse its XC power scale. |
 | `save_cut_noise_measurements.py`, `fit_cut_noise_pygdsm.py` | Adopted noise-fit workflow uses guarded raw meteor cutouts and HDF5 measurements, not XC. Unaffected. New `pmse.export_noise` produces compatible per-module measurement datasets from dense sparse-archive noise fields. |
 | `meso_cal.py` | Offline zenith calibration reads XC; leave historical implementation intact. `pmse.sparse_readers.cross_products` supplies all 28 equivalent pair products at retained cells with an explicit calibration sign. A sparse calibration selection/fit still needs real-data validation. |

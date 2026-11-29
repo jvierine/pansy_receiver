@@ -119,8 +119,12 @@ pipeline. The following files are the main entry points and shared modules.
 
 ### Monitoring and operations
 
-- `status_plot.py`: builds receiver, processing, radiant, and operations status
-  products for the PANSY web monitor.
+- `monitor/publish.py`: exports numeric telemetry for the live PANSY web monitor.
+- `python/obsolete/`: retired status plotting and XC2 production scripts. Run
+  these historical tools from the repository root with
+  `python -m python.obsolete.status_plot` or `python -m python.obsolete.meso_xc`.
+  The meteor search, grouping, and cut Python entry points remain active Rust
+  orchestration and metadata code.
 - `receiver/install_user_service.sh`: installs and updates the user systemd
   services.
 - `receiver/scripts/`: service launchers, wait helpers, watchdog, and raw-data

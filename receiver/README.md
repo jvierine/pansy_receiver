@@ -10,8 +10,8 @@ all plot data rendering stays in the browser.
 `pansy-status-plot.service` now runs `python3 -u -m monitor.publish`, exporting
 read-only source telemetry and `ops_status.json` at the existing 1 KiB/s transfer
 cap. It does not restart/control acquisition or process complex spectra. The
-legacy `status_plot.py` remains available for historical/manual use, but is not
-the live publisher. Update only this unit, never run the full receiver installer
+legacy `python/obsolete/status_plot.py` remains available for historical/manual
+use, but is not the live publisher. Update only this unit, never run the full receiver installer
 to deploy the monitor.
 
 Seven zenith-only receiver calibrations are computed on the analysis host by
@@ -40,13 +40,13 @@ The service set includes:
 - `pansy-delete-old-rf.service`: deletes old `rf*.h5` files under
   `/media/archive/ch*`
 - `pansy-find-mode-starts.service`: runs `find_mode_starts.py`
-- `pansy-status-plot.service`: runs `status_plot.py`
+- `pansy-status-plot.service`: runs `python3 -u -m monitor.publish`
 - `pansy-mesomode-boundary.service`: runs `mesomode_boundary.py`
 - `pansy-cluster-mf.service`: runs `cluster_mf.py`
 - `pansy-quick-search-meteor.service`: runs
   `mpirun -np 6 python3 quick_search_meteor.py`
-- `pansy-meso-xc.service`: retired XC2 producer; disabled by default. Historical
-  XC2 data and its readers remain available. An intentional installer rollback
+- `pansy-meso-xc.service`: runs `python3 -m python.obsolete.meso_xc`, the
+  retired XC2 producer; disabled by default. Historical XC2 data and its readers remain available. An intentional installer rollback
   requires `PANSY_ENABLE_LEGACY_XC=1`; routine installation must not re-enable it.
   The live spectra producer is the separately managed `pansy-pmse-sparse.service`.
 - `pansy-tx-xphase.service`: runs `tx_xphase.py`

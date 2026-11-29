@@ -1,7 +1,7 @@
 import numpy as np
 
 from mesomode_boundary import closed_mode_blocks
-from meso_xc import doppler_spectra
+from python.obsolete.meso_xc import doppler_spectra
 
 
 def test_missed_cycle_does_not_split_mesosphere_mode():
