@@ -5,7 +5,7 @@ Description=PANSY native weak-meteor detector v2 bounded live shadow test
 Type=oneshot
 RuntimeDirectory=pansy-sensitive-shadow
 RuntimeDirectoryMode=0700
-Environment=PANSY_RECEIVER_REPO=__PANSY_RECEIVER_REPO__
+Environment=PANSY_PROCESSING_REPO_OVERRIDE=__PANSY_RECEIVER_REPO__
 Environment=PANSY_RECEIVER_CONFIG=%h/.config/pansy-receiver/pansy-receiver.env
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=OPENBLAS_NUM_THREADS=1
