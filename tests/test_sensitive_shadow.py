@@ -81,3 +81,15 @@ def test_selection_failure_retains_candidates_but_never_advances_state(tmp_path,
     monkeypatch.setattr(shadow,'execute',recover)
     shadow.run(args)
     with h5py.File(args.output/'state.h5') as h:assert int(h['run_count'][()])==1
+
+
+def test_isolated_launcher_overrides_repository_in_shared_config(tmp_path):
+    import os
+    import subprocess
+    isolated=tmp_path/'isolated';isolated.mkdir()
+    venv=tmp_path/'venv';(venv/'bin').mkdir(parents=True);(venv/'bin'/'activate').touch()
+    config=tmp_path/'receiver.env'
+    config.write_text(f'PANSY_RECEIVER_REPO={tmp_path}/production\nPANSY_PROCESSING_VENV={venv}\n')
+    env=dict(os.environ,PANSY_PROCESSING_REPO_OVERRIDE=str(isolated),PANSY_RECEIVER_CONFIG=str(config))
+    result=subprocess.run(['bash',str(ROOT/'receiver/scripts/pansy_processing_service.sh'),'/bin/pwd'],env=env,check=True,capture_output=True,text=True)
+    assert Path(result.stdout.strip().splitlines()[-1]).resolve()==isolated.resolve()

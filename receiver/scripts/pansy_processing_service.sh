@@ -7,7 +7,7 @@ if [ -f "$CONFIG" ]; then
   source "$CONFIG"
 fi
 
-REPO_DIR="${PANSY_RECEIVER_REPO:-$HOME/src/git/pansy_receiver}"
+REPO_DIR="${PANSY_PROCESSING_REPO_OVERRIDE:-${PANSY_RECEIVER_REPO:-$HOME/src/git/pansy_receiver}}"
 VENV="${PANSY_PROCESSING_VENV:-/home/radar/testenv}"
 EXTRA_LD_LIBRARY_PATH="${PANSY_UHD_RX_LD_LIBRARY_PATH:-}"
 
