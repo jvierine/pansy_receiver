@@ -441,12 +441,35 @@ pub fn split_phase_sensitive(
     coherence: f64,
     lag: f64,
 ) -> Result<Vec<Track>> {
+    split_phase_passes(points, phase, coherence, lag, true)
+}
+
+/// Candidate proposals for joint radial/angular testing. Unresolved radial
+/// motion is retained here, not labelled a meteor; transverse echoes need this.
+pub fn split_phase_proposals(
+    points: &[Point],
+    phase: &[[f32; 14]],
+    coherence: f64,
+    lag: f64,
+) -> Result<Vec<Track>> {
+    split_phase_passes(points, phase, coherence, lag, false)
+}
+
+fn split_phase_passes(
+    points: &[Point],
+    phase: &[[f32; 14]],
+    coherence: f64,
+    lag: f64,
+    radial_only: bool,
+) -> Result<Vec<Track>> {
     let strong = Config {
         max_points: 16384,
         ..Config::default()
     };
     let mut tracks = split_phase(points, phase, coherence, lag, &strong)?;
-    tracks.retain(|t| crate::motion::resolved_motion(points, &t.members, &strong));
+    if radial_only {
+        tracks.retain(|t| crate::motion::resolved_motion(points, &t.members, &strong));
+    }
     let mut used = vec![false; points.len()];
     for t in &tracks {
         for &i in &t.members {
@@ -489,9 +512,10 @@ pub fn split_phase_sensitive(
     let ids: Vec<_> = (0..points.len()).filter(|&i| !used[i]).collect();
     let remaining: Vec<_> = ids.iter().map(|&i| points[i]).collect();
     let signatures: Vec<_> = ids.iter().map(|&i| phase[i]).collect();
-    let weak = sensitive_config();
+    let mut weak = sensitive_config();
+    weak.require_resolved_motion = radial_only;
     for mut t in split_phase(&remaining, &signatures, coherence, lag, &weak)? {
-        if !crate::motion::resolved_motion(&remaining, &t.members, &weak) {
+        if radial_only && !crate::motion::resolved_motion(&remaining, &t.members, &weak) {
             continue;
         }
         t.members = t.members.iter().map(|&i| ids[i]).collect();

@@ -203,6 +203,7 @@ fn write_points(
     tracks: &[Track],
     branches: &[i32],
     phase: &[[f32; 14]],
+    beams: &[u8],
 ) -> Result<()> {
     f.new_dataset_builder()
         .with_data(&points.iter().map(|p| p.sample_idx).collect::<Vec<_>>())
@@ -229,6 +230,7 @@ fn write_points(
     f.new_dataset_builder()
         .with_data(&labels(points.len(), tracks))
         .create("track_id")?;
+    f.new_dataset_builder().with_data(beams).create("beam_id")?;
     f.new_dataset_builder()
         .with_data(branches)
         .create("branch")?;
@@ -277,6 +279,8 @@ fn run(mut input: Input, output: &Path, inject: f32) -> Result<()> {
     let mut filter = Filter::new(gates, TXLEN, 8, 256)?;
     let (mut original, mut original_phase, mut all, mut phases, mut branch) =
         (vec![], vec![], vec![], vec![], vec![]);
+    let mut original_beams = vec![];
+    let mut all_beams = vec![];
     let mut mismatches = 0;
     let mut skipped = 0;
     let mut floors = vec![];
@@ -333,6 +337,8 @@ fn run(mut input: Input, output: &Path, inject: f32) -> Result<()> {
         let sig = signature(&peak, cal);
         original.push(point);
         original_phase.push(sig);
+        original_beams.push((input.beams[p] % 5) as u8);
+        all_beams.push((input.beams[p] % 5) as u8);
         all.push(point);
         phases.push(sig);
         branch.push(0);
@@ -363,6 +369,7 @@ fn run(mut input: Input, output: &Path, inject: f32) -> Result<()> {
             }
             all.push(q);
             phases.push(signature(&peak, cal));
+            all_beams.push((input.beams[p] % 5) as u8);
             branch.push(1);
         }
     }
@@ -421,6 +428,13 @@ fn run(mut input: Input, output: &Path, inject: f32) -> Result<()> {
     let new_hits = matching_injection(&all, &proposed);
     let temporary = output.with_extension(format!("{}.partial", std::process::id()));
     let file = hdf5::File::create(&temporary)?;
+    file.new_dataset_builder()
+        .with_data(
+            option_env!("PANSY_NATIVE_BUILD_REVISION")
+                .unwrap_or("unrecorded-development")
+                .as_bytes(),
+        )
+        .create("build_source_commit")?;
     println!("BASELINE");
     write_points(
         &file.create_group("baseline")?,
@@ -428,6 +442,7 @@ fn run(mut input: Input, output: &Path, inject: f32) -> Result<()> {
         &old,
         &vec![0; original.len()],
         &original_phase,
+        &original_beams,
     )?;
     println!("EXPERIMENTAL");
     write_points(
@@ -436,6 +451,7 @@ fn run(mut input: Input, output: &Path, inject: f32) -> Result<()> {
         &proposed,
         &branch,
         &phases,
+        &all_beams,
     )?;
     for (name, value) in [
         ("dsp_s", dsp_s),

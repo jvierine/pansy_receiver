@@ -30,7 +30,8 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_SH)
         records = md.read(start, end-32000, fields)
     if not records:
-        raise RuntimeError('no completed MF batches in requested window')
+        print('Waiting: no completed MF batches in requested window', flush=True)
+        raise SystemExit(75)
     if len(records) > 32:
         raise RuntimeError('too many batches for one-second replay')
     reader = digital_rf.DigitalRFReader(a.raw)

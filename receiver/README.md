@@ -126,3 +126,13 @@ tail -f /home/radar/src/git/pansy_receiver/logs/pansy_uhd_rx.service.log
 tail -f /home/radar/src/git/pansy_receiver/logs/pansy_uhd_watchdog.log
 tail -f /home/radar/src/git/pansy_receiver/logs/pansy_quick_search_meteor.log
 ```
+
+## Weak-meteor live shadow test
+
+The optional `pansy-sensitive-shadow.timer` samples live data using the native
+Rust multi-candidate detector and later-pulse motion checks. It writes only to
+`/media/analysis/shadow/pansy_detection_v2`; the current detector remains the
+reference. Install from an isolated checkout containing the checksum-verified
+Linux replay package with `bash receiver/install_sensitive_shadow.sh enable`.
+Disable only this test with `bash receiver/install_sensitive_shadow.sh disable`.
+See `meteor/consensus/README.md` for algorithm, sampling limits and controls.

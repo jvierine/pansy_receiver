@@ -2,6 +2,8 @@
 use anyhow::{ensure, Result};
 use std::collections::BTreeMap;
 pub mod angular;
+pub mod beam_motion;
+pub mod detection;
 pub mod motion;
 pub mod phase;
 

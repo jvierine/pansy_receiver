@@ -386,3 +386,79 @@ head echo passes despite low radial speed, while a slowly advecting layer does
 not. Further work needs physically calibrated angular/trajectory consistency,
 realistic beam-dependent injections, labelled PMSE/noise intervals and robust
 handling of competing peaks before a production selection change.
+
+## Live shadow detector v2
+
+The new `select_sensitive` stage proposes strong- and weak-seed tracks without
+requiring radial displacement first. This allows nearly transverse echoes to
+be tested using angular motion. It consolidates competing peaks only when
+shared pulses agree in range, Doppler and receiver phase, choosing one point
+per pulse in a merged track. Distinct phase directions remain separate.
+
+For each proposal, phase intercepts are fitted independently for each beam.
+Circular phase-rate aliases are resolved jointly through the known array
+geometry. Parameters are fitted on each beam's early pulses and checked on its
+later pulses, explicitly comparing moving and stationary phase models. A
+separate range/Doppler model trained on the first two thirds predicts the last
+third against a stationary-range null. These are internal prediction checks
+on RANSAC-selected data, not independent statistical significance tests.
+
+Selection uses provisional engineering gates:
+
+- At least 12 points, 0.12 s span, and three later phase-test points.
+- A radial candidate needs at least 10 km/s radial motion, later-pulse median
+  range prediction error at most 0.75 km and improvement over stationary range
+  by more than 0.15 km, plus phase prediction at least 0.5.
+- An angular candidate needs at least four coherent baselines, phase-rate
+  residual at most 3 rad/s, later-pulse phase prediction at least 0.6 and
+  improvement over the stationary model by at least 0.1, with approximate
+  apparent speed between 10 and 100 km/s. The upper gate is a test limit,
+  not a physical assertion about all meteors.
+- Other proposals retain explicit unresolved, stationary-compatible or
+  phase-inconsistent reason codes. Accepted objects are still **candidates**.
+
+Tests include stationary beam-dependent phase offsets, a low-radial-speed
+transverse head echo, weak radial motion, competing Doppler peaks and distinct
+simultaneous directions. The original saved background excerpt has no accepted
+v2 head candidates; injections are retained. The weakest injection is still
+fragmented. Residual range/Doppler aliases can remain, so accepted counts are
+not calibrated meteor yields. Those limitations are why deployment is sampled
+shadow testing rather than a production catalogue replacement.
+
+### Operating the shadow test
+
+`receiver/install_sensitive_shadow.sh enable` installs only
+`pansy-sensitive-shadow.service` and its timer. It samples one second of latest
+completed MF/raw overlap, then waits 60 seconds after completion before the
+next run. Every fifth completed run adds a separate control injection, rotating
+through the three tested amplitude levels. All DSP, injection, grouping and
+selection are Rust; Python only reads/writes files and launches processes.
+
+Results are isolated under `/media/analysis/shadow/pansy_detection_v2`, in UTC-day
+folders, with separate candidate and selection HDF5 files. The state sidecar
+advances only after the run and any scheduled control finish. Unchanged input
+is not read again; empty MF intervals wait without completing a run. Complete
+candidate files can be retried after selection failure without rereading raw
+voltage. Original science metadata, checkpoints, installed libraries and
+acquisition services are not modified. The baseline stored in candidate files
+is a one-second replay and lacks the full live grouping-window context.
+
+The service is capped at half a CPU, 1 GiB RAM and 55 seconds per invocation,
+with lowest CPU/I/O priority. Raw inputs use the service's temporary runtime
+directory, removed on exit; only compact results persist. Results older than
+72 hours are expired only by this test's exact filename pattern. The real MF
+writer lock is shared (PrivateTmp must remain false), and service writes are
+restricted to its result directory, runtime directory and the MF lock file.
+
+Build on a Linux analysis host using `receiver/package_sensitive_shadow.sh`
+inside an isolated Git checkout. The binaries record the pinned source commit
+and are delivered through Git with SHA-256 checksums; do not install a compiler
+or copy source into the receiver production checkout for this test.
+
+```bash
+systemctl --user status pansy-sensitive-shadow.timer
+journalctl --user -u pansy-sensitive-shadow.service -n 80 --no-pager
+bash receiver/install_sensitive_shadow.sh disable
+```
+
+Disabling stops only the test timer and test worker and preserves results.

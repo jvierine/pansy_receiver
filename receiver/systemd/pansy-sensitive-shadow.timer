@@ -1,0 +1,12 @@
+[Unit]
+Description=Test native PANSY weak-meteor detection on sampled live data
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Persistent=false
+Unit=pansy-sensitive-shadow.service
+
+[Install]
+WantedBy=timers.target
