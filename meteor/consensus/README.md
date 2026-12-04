@@ -292,3 +292,41 @@ point gate alone cannot recover hidden weaker targets during this interval:
 only the strongest cell was retained. The deployed receiver checkout was at
 `3e4d454`; it differs from local main and was inspected without pulling,
 installing code, or restarting services.
+
+### Native raw multi-candidate experiment
+
+`raw_sensitive` performs calibration, optional noise-relative signal injection,
+matched filtering, stationary-echo subtraction, multiple-peak extraction,
+phase correction, motion checks, and RANSAC entirely in Rust. Python's
+`export_raw_replay.py` only copies existing Digital RF samples, MF metadata and
+calibration datasets into a bounded HDF5 input (at most one second). Raw data
+should remain on the receiver; transfer only compact result files.
+
+The extra branch fits/subtracts at most four strong near-stationary code echoes
+from a voltage copy (independent complex coefficients per receiver, searching
+one sample either side of the coarse gate). It then removes decoded DC and
+retains up to four distinct maxima per pulse, alongside the original maximum.
+The original voltage/filter branch is unchanged. This is an exploratory CLEAN
+and projection experiment, not a validated model of distributed PMSE.
+Suppression can attenuate slow meteors, and peak scores are **excess over the
+legacy median**, not calibrated SNR or independent frequency-cell tests.
+
+```bash
+cargo build --locked --release --manifest-path meteor/consensus/Cargo.toml --bin raw_sensitive
+conda run -n base python meteor/consensus/export_raw_replay.py /tmp/replay-input.h5
+meteor/consensus/target/release/raw_sensitive /tmp/replay-input.h5 /tmp/replay-result.h5
+meteor/consensus/target/release/raw_sensitive /tmp/replay-input.h5 /tmp/replay-injected.h5 --inject 0.15
+meteor/consensus/target/release/raw_sensitive --synthetic /tmp/replay-synthetic.h5
+```
+
+The optional injection is a -20 km/s track starting at 105 km, with amplitude
+relative to each receiver's tail-voltage RMS. It is inserted into the raw
+voltage in Rust, with the measured TX waveform and inverse phase correction.
+Tail RMS is not a validated noise calibration and the injection amplitude is
+not a claim of absolute SNR. The two detector paths see the same injected
+voltage. Unmodified replays require the native single-peak range and Doppler
+to match the saved live MF metadata; mismatches fail the replay.
+
+Run only in an isolated Git checkout with a separate Cargo target directory,
+low scheduling priority, bounded runtime, and a one-CPU limit. Do not change
+production services, installed libraries, raw-data retention, or checkpoints.

@@ -66,6 +66,88 @@ impl Filter {
         ipp: usize,
         tx: &[Complex32],
     ) -> Result<Output> {
+        self.process_inner(rx, channels, ipp, tx, false)
+    }
+
+    /// Remove one zero-Doppler code echo from a copy of the voltage. Gate search
+    /// covers +/- one sample around the coarse range grid. All receiver complex
+    /// coefficients are fitted independently; callers must gate stationary
+    /// hypotheses and bound iteration count. Does not modify the original input.
+    pub fn subtract_stationary_at(
+        &self,
+        rx: &mut [Complex32],
+        channels: usize,
+        ipp: usize,
+        tx: &[Complex32],
+        coarse_gate: usize,
+    ) -> Result<usize> {
+        ensure!(
+            channels > 0 && channels.checked_mul(ipp) == Some(rx.len()),
+            "RX shape"
+        );
+        ensure!(
+            tx.len() == self.txlen
+                && tx
+                    .iter()
+                    .chain(rx.iter())
+                    .all(|z| z.re.is_finite() && z.im.is_finite()),
+            "invalid stationary subtraction input"
+        );
+        let energy = tx.iter().map(|z| z.norm_sqr()).sum::<f32>();
+        ensure!(
+            energy.is_finite() && energy > 0.,
+            "zero/nonfinite code energy"
+        );
+        let mut best = None;
+        for gate in coarse_gate.saturating_sub(1)..=coarse_gate.saturating_add(1) {
+            if gate.checked_add(self.txlen).is_none_or(|end| end > ipp) {
+                continue;
+            }
+            let coefficients: Vec<_> = (0..channels)
+                .map(|ch| {
+                    (0..self.txlen)
+                        .map(|t| rx[ch * ipp + gate + t] * tx[t].conj())
+                        .sum::<Complex32>()
+                        / energy
+                })
+                .collect();
+            let score = coefficients.iter().map(|z| z.norm_sqr()).sum::<f32>();
+            if best.as_ref().is_none_or(|(_, _, power)| score > *power) {
+                best = Some((gate, coefficients, score));
+            }
+        }
+        let (gate, coefficients, _) =
+            best.ok_or_else(|| anyhow::anyhow!("stationary gate outside pulse"))?;
+        for ch in 0..channels {
+            for t in 0..self.txlen {
+                rx[ch * ipp + gate + t] -= coefficients[ch] * tx[t];
+            }
+        }
+        Ok(gate)
+    }
+
+    /// Experimental stationary projection for an additional detection branch.
+    /// Subtract the decoded DC component over the samples actually used by the
+    /// decimator. This attenuates slow/near-transverse echoes too; never replace
+    /// the unmodified processing branch or interpret its median as white noise.
+    pub fn process_reject_stationary(
+        &mut self,
+        rx: &[Complex32],
+        channels: usize,
+        ipp: usize,
+        tx: &[Complex32],
+    ) -> Result<Output> {
+        self.process_inner(rx, channels, ipp, tx, true)
+    }
+
+    fn process_inner(
+        &mut self,
+        rx: &[Complex32],
+        channels: usize,
+        ipp: usize,
+        tx: &[Complex32],
+        reject_stationary: bool,
+    ) -> Result<Output> {
         ensure!(
             channels > 0 && channels.checked_mul(ipp) == Some(rx.len()),
             "RX shape"
@@ -100,10 +182,19 @@ impl Filter {
         for ch in 0..channels {
             for (r, &gate) in self.gates.iter().enumerate() {
                 self.buffer.fill(Complex32::default());
+                let used = self.txlen / self.decimation * self.decimation;
+                let dc = if reject_stationary {
+                    (0..used)
+                        .map(|t| rx[ch * ipp + gate + t] * tx[t].conj())
+                        .sum::<Complex32>()
+                        / used as f32
+                } else {
+                    Complex32::default()
+                };
                 for j in 0..self.txlen / self.decimation {
                     for k in 0..self.decimation {
                         let t = j * self.decimation + k;
-                        self.buffer[j] += rx[ch * ipp + gate + t] * tx[t].conj();
+                        self.buffer[j] += rx[ch * ipp + gate + t] * tx[t].conj() - dc;
                     }
                 }
                 self.fft
