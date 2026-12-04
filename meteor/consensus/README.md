@@ -211,3 +211,84 @@ but stop the affected consumer first and verify the requested interval remains
 inside the raw ringbuffer. Scientific reprocessing with changed algorithms
 should use separate output metadata, not mix replacement detections into the
 live channel. Ringbuffer recovery is not a substitute for checking write errors.
+
+## Experimental weak-track and stationary-layer replay (2026-12-04)
+
+The production entry point and defaults are unchanged. The new
+`pansy_consensus_phase_sensitive` entry point is **offline only**; no service,
+checkpoint, or production metadata writer selects it. It first groups strong
+seeds with the existing phase-aware algorithm, retains tracks with resolved
+radial motion, and then searches unassigned observations for weak-only tracks.
+Weak-only tracks require at least eight seeds above 4.77 dB, twelve supporting
+points above 3.01 dB, and 0.12 s duration. Existing strong-seed tracks keep their
+original support and duration requirements, allowing short visible pieces to
+be reconciled before the motion check. Neither a fixed minimum Doppler nor a
+blanket crowded-range exclusion is applied in the experimental replay.
+
+A separate range-motion check compares the first and last thirds of a track.
+It requires observed displacement larger than a 0.15 km allowance plus twice
+the detrended range MADs, and agreement with the mean endpoint Doppler within
+that allowance plus 0.75 km/s times the separation. These are provisional
+engineering gates, not calibrated statistical confidence limits. They target
+stationary-layer Doppler sidelobes that can satisfy the joint range/Doppler fit
+within its range tolerance. Near-transverse meteors with unresolved range
+motion can also fail; independent angular-motion evidence is still needed.
+
+Build and replay a saved phase window, from the repository root:
+
+```bash
+cargo build --locked --release --manifest-path meteor/consensus/Cargo.toml --lib
+conda run -n base python meteor/consensus/replay_sensitive.py INPUT.h5 OUTPUT.h5
+```
+
+The output contains baseline and experimental track labels, SNR in dB, profile
+settings and overlap counts. Existing output is never overwritten. This replay
+uses only the observations with saved receiver amplitudes and cannot recover
+phase for discarded input points. Its production-prefilter comparison therefore
+cannot reproduce the complete occupied-range histogram or independently check
+raw TX quality. The baseline is a recomputation on this available subset, not
+an assertion about what the live pipeline wrote.
+
+Validation performed locally:
+
+- Synthetic regressions recover a coherent 5.44 dB track missed by the original
+  seed threshold, retain an accelerating track and a weak track alongside a
+  stronger stationary layer, and reject a stationary Doppler sidelobe, isolated
+  spikes, unresolved motion, and one fixed random-clutter realization. These
+  are algorithm checks, not a measured false-alarm rate or raw-noise injection.
+- Five saved station phase windows retain all six baseline tracks with resolved
+  range motion. A seventh baseline candidate (10 points, 0.144 s) is rejected:
+  its endpoint-thirds median range displacement is zero despite approximately
+  -3.11 km/s Doppler. Its physical classification remains unverified. These
+  previously selected windows provide no evidence of an increased real meteor
+  yield. Across the five windows, 300 assigned points become 290; no new points
+  are assigned in this sample.
+
+Remaining end-to-end limits found in the current pipeline:
+
+- Search metadata stores only the strongest range/Doppler cell per pulse, so a
+  weaker head echo can be hidden behind a stronger PMSE return. Candidate
+  extraction must retain multiple peaks and preserve their receiver amplitudes
+  to evaluate this failure mode properly; the existing peak diagnostic API is
+  available but is not wired into production search metadata.
+- Grouping input currently requires SNR above 8.45 dB, absolute radial Doppler
+  above 3 km/s, and removes crowded range bands before native RANSAC.
+- Cut extraction requires at least five detections in one beam. The initial
+  cut fit skips events with peak SNR below 13.01 dB and images only pulses above
+  9.54 dB. Improving grouping alone cannot remove those downstream losses.
+
+Before live adoption, replay representative **raw** windows with annotated weak
+head echoes, PMSE, and noise, including realistic complex-noise injections,
+beam changes, missed pulses and simultaneous targets. Measure recovery and
+false positives together, then test downstream cuts and fits with uncertainty
+and quality checks. Reprocessing must use separate metadata, not replace live
+records or rewind operational checkpoints implicitly.
+
+A bounded live metadata inspection ending at 2026-12-04 11:28:51 UTC found
+6,240 pulse maxima in 10 seconds. All already exceeded the existing 8.45 dB
+grouping gate (observed minimum 10.83 dB), and 4,949 had absolute Doppler at or
+below 3 km/s. This is not a labelled PMSE sample, but it shows why lowering the
+point gate alone cannot recover hidden weaker targets during this interval:
+only the strongest cell was retained. The deployed receiver checkout was at
+`3e4d454`; it differs from local main and was inspected without pulling,
+installing code, or restarting services.

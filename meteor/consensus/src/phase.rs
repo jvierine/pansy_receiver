@@ -357,3 +357,113 @@ pub unsafe extern "C" fn pansy_consensus_phase(
     })
     .unwrap_or(-3)
 }
+
+/// Experimental offline weak-track profile; the production ABI is unchanged.
+/// # Safety
+/// Same buffer requirements as `pansy_consensus_phase`.
+#[no_mangle]
+pub unsafe extern "C" fn pansy_consensus_phase_sensitive(
+    samples: *const u64,
+    ranges: *const f32,
+    velocities: *const f32,
+    snr: *const f32,
+    phase: *const f32,
+    n: usize,
+    coherence: f64,
+    lag: f64,
+    labels: *mut i32,
+) -> i32 {
+    if samples.is_null()
+        || ranges.is_null()
+        || velocities.is_null()
+        || snr.is_null()
+        || phase.is_null()
+        || labels.is_null()
+        || n > 16384
+    {
+        return -1;
+    }
+    std::panic::catch_unwind(|| {
+        let s = std::slice::from_raw_parts(samples, n);
+        let r = std::slice::from_raw_parts(ranges, n);
+        let v = std::slice::from_raw_parts(velocities, n);
+        let q = std::slice::from_raw_parts(snr, n);
+        let p = std::slice::from_raw_parts(phase.cast::<[f32; 14]>(), n);
+        let out = std::slice::from_raw_parts_mut(labels, n);
+        out.fill(-1);
+        let points: Vec<_> = (0..n)
+            .map(|i| Point {
+                sample_idx: s[i],
+                range_km: r[i] as f64,
+                radial_velocity_km_s: v[i] as f64 / 1000.,
+                snr_linear: q[i] as f64,
+            })
+            .collect();
+        match split_phase_sensitive(&points, p, coherence, lag) {
+            Ok(tracks) => {
+                let mut count = 0;
+                for t in tracks {
+                    for i in t.members {
+                        out[i] = count;
+                    }
+                    count += 1;
+                }
+                count
+            }
+            Err(_) => -2,
+        }
+    })
+    .unwrap_or(-3)
+}
+
+/// Lower per-pulse SNR requires more supporting pulses and a longer track.
+/// Linear values are kept internal; user-facing replay products store dB.
+pub fn sensitive_config() -> Config {
+    Config {
+        seed_snr_linear: 3.,
+        grow_snr_linear: 2.,
+        min_seed_points: 8,
+        min_points: 12,
+        min_duration_s: 0.12,
+        max_points: 16384,
+        require_resolved_motion: true,
+        ..Config::default()
+    }
+}
+
+/// First retain established strong-seed tracks (including their weak edges),
+/// then search remaining observations with the longer weak-only profile.
+/// Motion rejection follows phase-gap reconciliation, so short visible pieces
+/// of a genuine moving track can supply evidence together.
+pub fn split_phase_sensitive(
+    points: &[Point],
+    phase: &[[f32; 14]],
+    coherence: f64,
+    lag: f64,
+) -> Result<Vec<Track>> {
+    let strong = Config {
+        max_points: 16384,
+        ..Config::default()
+    };
+    let mut tracks = split_phase(points, phase, coherence, lag, &strong)?;
+    tracks.retain(|t| crate::motion::resolved_motion(points, &t.members, &strong));
+    let mut used = vec![false; points.len()];
+    for t in &tracks {
+        for &i in &t.members {
+            used[i] = true;
+        }
+    }
+    let ids: Vec<_> = (0..points.len()).filter(|&i| !used[i]).collect();
+    let remaining: Vec<_> = ids.iter().map(|&i| points[i]).collect();
+    let signatures: Vec<_> = ids.iter().map(|&i| phase[i]).collect();
+    let weak = sensitive_config();
+    for mut t in split_phase(&remaining, &signatures, coherence, lag, &weak)? {
+        if !crate::motion::resolved_motion(&remaining, &t.members, &weak) {
+            continue;
+        }
+        t.members = t.members.iter().map(|&i| ids[i]).collect();
+        tracks.push(t);
+    }
+    tracks.sort_by_key(|t| t.epoch_sample);
+    Ok(tracks)
+}

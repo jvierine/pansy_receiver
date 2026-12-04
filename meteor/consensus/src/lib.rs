@@ -1,6 +1,7 @@
 //! Offline prototype: joint range/Doppler consensus, never a production writer.
 use anyhow::{ensure, Result};
 use std::collections::BTreeMap;
+pub mod motion;
 pub mod phase;
 
 #[derive(Clone, Copy, Debug)]
@@ -24,6 +25,8 @@ pub struct Config {
     pub trials: usize,
     pub max_tracks: usize,
     pub max_points: usize,
+    /// Experimental replay profile only; reject unresolved radial motion.
+    pub require_resolved_motion: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -40,6 +43,7 @@ impl Default for Config {
             trials: 512,
             max_tracks: 16,
             max_points: 4096,
+            require_resolved_motion: false,
         }
     }
 }
@@ -232,6 +236,9 @@ pub fn split(points: &[Point], c: &Config) -> Result<Vec<Track>> {
                             > c.max_gap_s
                     })
                 {
+                    continue;
+                }
+                if c.require_resolved_motion && !motion::resolved_motion(points, &ids, c) {
                     continue;
                 }
                 let score = ids
