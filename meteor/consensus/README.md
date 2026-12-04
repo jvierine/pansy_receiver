@@ -330,3 +330,59 @@ to match the saved live MF metadata; mismatches fail the replay.
 Run only in an isolated Git checkout with a separate Cargo target directory,
 low scheduling priority, bounded runtime, and a one-CPU limit. Do not change
 production services, installed libraries, raw-data retention, or checkpoints.
+
+### Recorded-voltage trial and native angular audit
+
+A receiver-side trial on 2026-12-04 used 600 pulses (0.9584 s span). Native
+range/Doppler and saved peak-score parity checks passed on the unmodified
+recording. Rust DSP took 5.45 s; end-to-end wall time was 6.13 s under a one-CPU
+quota, with 115 MiB peak resident memory. This is **not real-time on one core**.
+The installed processing services, libraries, metadata and checkpoints were not
+changed. Only the compact HDF5 results were transferred off the receiver.
+
+Adding the same -20 km/s signal to that recording gives the following unique
+pulse support. A matched point must be within 0.6 km of the injected range and
+3 km/s of its Doppler. Count each TX sample once, even if alternative peaks are
+assigned to several tracks. These are injected-observation recovery counts,
+not detected-meteor counts or a measured catalogue completeness. Both selectors
+were rerun on the same one-second excerpt; the live grouping queue normally
+uses a longer window, so this baseline does not reproduce its full temporal
+context or occupied-range histogram. Downstream cut extraction and fitting
+were not exercised, and their existing weak-event screens remain in place.
+
+| Injection amplitude relative to tail RMS | Baseline unique pulses | Experimental unique pulses |
+| --- | ---: | ---: |
+| -16.48 dB | 0 | 54 |
+| -12.04 dB | 58 | 399 |
+| -7.96 dB | 515 | 569 |
+
+The weakest injection is fragmented into multiple tracks; stronger injections
+also produce alternative-peak tracks. A perfect duplicate-peak regression is
+covered, but the real broad/noisy peak duplicates are **not solved**. Raw track
+counts must not be interpreted as additional meteors. The no-injection replay
+contains three short baseline candidates and four experimental candidates
+around 86–89 km; their physical classifications are unverified. More candidates
+alone are not evidence of improved discrimination against PMSE.
+
+`audit_sensitive` performs unique-pulse accounting and a separate angular-motion
+diagnostic entirely in Rust. It fits wrapped receiver-baseline phase rates,
+then fits their horizontal spatial gradient using the seven module positions.
+This avoids needing an absolute grating-lobe direction for the rate diagnostic.
+For near-zenith views, range times horizontal direction-cosine rate estimates a
+transverse speed lower bound. Small vertical module separations are ignored;
+this is not a full 3D inversion or a calibrated speed uncertainty.
+
+```bash
+cargo build --locked --release --manifest-path meteor/consensus/Cargo.toml --bin audit_sensitive
+meteor/consensus/target/release/audit_sensitive RESULT.h5 AUDIT.h5
+```
+
+The provisional audit requires twelve points, 0.12 s span, four baseline phase
+coherences of at least 0.5, a spatial phase-rate RMS at most 5 rad/s, and apparent
+speed at least 10 km/s. It flags three of the four no-injection experimental
+tracks as not passing; one still passes and remains ambiguous. Thus this audit
+**does not establish reliable PMSE rejection**. A synthetic near-transverse
+head echo passes despite low radial speed, while a slowly advecting layer does
+not. Further work needs physically calibrated angular/trajectory consistency,
+realistic beam-dependent injections, labelled PMSE/noise intervals and robust
+handling of competing peaks before a production selection change.
