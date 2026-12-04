@@ -453,6 +453,39 @@ pub fn split_phase_sensitive(
             used[i] = true;
         }
     }
+    // A second peak for the same physical echo must not seed a second track in
+    // the weak pass. Suppress only same-pulse alternatives consistent in range,
+    // Doppler AND inter-receiver phase; distinct simultaneous directions remain.
+    let mut accepted: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
+    for t in &tracks {
+        for &i in &t.members {
+            accepted.entry(points[i].sample_idx).or_default().push(i);
+        }
+    }
+    for i in 0..points.len() {
+        if used[i] {
+            continue;
+        }
+        if let Some(neighbors) = accepted.get(&points[i].sample_idx) {
+            used[i] = neighbors.iter().any(|&j| {
+                if (points[i].range_km - points[j].range_km).abs() > strong.range_tolerance_km
+                    || (points[i].radial_velocity_km_s - points[j].radial_velocity_km_s).abs()
+                        > strong.velocity_tolerance_km_s
+                {
+                    return false;
+                }
+                let (mut re, mut im) = (0., 0.);
+                for ch in 0..7 {
+                    let a = (phase[i][ch * 2] as f64, phase[i][ch * 2 + 1] as f64);
+                    let b = (phase[j][ch * 2] as f64, phase[j][ch * 2 + 1] as f64);
+                    let norm = a.0.hypot(a.1) * b.0.hypot(b.1);
+                    re += (a.0 * b.0 + a.1 * b.1) / norm;
+                    im += (a.1 * b.0 - a.0 * b.1) / norm;
+                }
+                (re * re + im * im) / 49. >= coherence
+            });
+        }
+    }
     let ids: Vec<_> = (0..points.len()).filter(|&i| !used[i]).collect();
     let remaining: Vec<_> = ids.iter().map(|&i| points[i]).collect();
     let signatures: Vec<_> = ids.iter().map(|&i| phase[i]).collect();

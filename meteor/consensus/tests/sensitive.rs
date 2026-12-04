@@ -149,3 +149,14 @@ fn seeded_random_phase_clutter_does_not_make_a_track() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn weak_pass_does_not_count_a_second_peak_of_a_strong_meteor_twice() {
+    let (mut p, mut s) = make_track(-20., false, 30.);
+    let (copies, signatures) = make_track(-20., false, 3.5);
+    p.extend(copies);
+    s.extend(signatures);
+    let tracks = split_phase_sensitive(&p, &s, 0.65, 0.05).unwrap();
+    assert_eq!(tracks.len(), 1);
+    assert_eq!(tracks[0].members.len(), 40);
+}
