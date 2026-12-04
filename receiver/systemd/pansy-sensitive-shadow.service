@@ -1,0 +1,28 @@
+[Unit]
+Description=PANSY native weak-meteor detector v2 bounded live shadow test
+
+[Service]
+Type=oneshot
+RuntimeDirectory=pansy-sensitive-shadow
+RuntimeDirectoryMode=0700
+Environment=PANSY_RECEIVER_REPO=__PANSY_RECEIVER_REPO__
+Environment=PANSY_RECEIVER_CONFIG=%h/.config/pansy-receiver/pansy-receiver.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=OMP_NUM_THREADS=1
+WorkingDirectory=__PANSY_RECEIVER_REPO__
+ExecStart=__PANSY_RECEIVER_REPO__/receiver/scripts/pansy_processing_service.sh python3 -u meteor/consensus/run_sensitive_shadow.py
+CPUQuota=50%
+Nice=19
+IOSchedulingClass=idle
+MemoryMax=1G
+TimeoutStartSec=55
+KillMode=control-group
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+# Share the actual MF lock with the production writer; never use PrivateTmp.
+PrivateTmp=false
+ReadWritePaths=/media/analysis/shadow/pansy_detection_v2 /tmp/pansy_mf_metadata.lock
+StandardOutput=journal
+StandardError=journal

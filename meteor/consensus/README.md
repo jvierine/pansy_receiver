@@ -330,3 +330,135 @@ to match the saved live MF metadata; mismatches fail the replay.
 Run only in an isolated Git checkout with a separate Cargo target directory,
 low scheduling priority, bounded runtime, and a one-CPU limit. Do not change
 production services, installed libraries, raw-data retention, or checkpoints.
+
+### Recorded-voltage trial and native angular audit
+
+A receiver-side trial on 2026-12-04 used 600 pulses (0.9584 s span). Native
+range/Doppler and saved peak-score parity checks passed on the unmodified
+recording. Rust DSP took 5.45 s; end-to-end wall time was 6.13 s under a one-CPU
+quota, with 115 MiB peak resident memory. This is **not real-time on one core**.
+The installed processing services, libraries, metadata and checkpoints were not
+changed. Only the compact HDF5 results were transferred off the receiver.
+
+Adding the same -20 km/s signal to that recording gives the following unique
+pulse support. A matched point must be within 0.6 km of the injected range and
+3 km/s of its Doppler. Count each TX sample once, even if alternative peaks are
+assigned to several tracks. These are injected-observation recovery counts,
+not detected-meteor counts or a measured catalogue completeness. Both selectors
+were rerun on the same one-second excerpt; the live grouping queue normally
+uses a longer window, so this baseline does not reproduce its full temporal
+context or occupied-range histogram. Downstream cut extraction and fitting
+were not exercised, and their existing weak-event screens remain in place.
+
+| Injection amplitude relative to tail RMS | Baseline unique pulses | Experimental unique pulses |
+| --- | ---: | ---: |
+| -16.48 dB | 0 | 54 |
+| -12.04 dB | 58 | 399 |
+| -7.96 dB | 515 | 569 |
+
+The weakest injection is fragmented into multiple tracks; stronger injections
+also produce alternative-peak tracks. A perfect duplicate-peak regression is
+covered, but the real broad/noisy peak duplicates are **not solved**. Raw track
+counts must not be interpreted as additional meteors. The no-injection replay
+contains three short baseline candidates and four experimental candidates
+around 86–89 km; their physical classifications are unverified. More candidates
+alone are not evidence of improved discrimination against PMSE.
+
+`audit_sensitive` performs unique-pulse accounting and a separate angular-motion
+diagnostic entirely in Rust. It fits wrapped receiver-baseline phase rates,
+then fits their horizontal spatial gradient using the seven module positions.
+This avoids needing an absolute grating-lobe direction for the rate diagnostic.
+For near-zenith views, range times horizontal direction-cosine rate estimates a
+transverse speed lower bound. Small vertical module separations are ignored;
+this is not a full 3D inversion or a calibrated speed uncertainty.
+
+```bash
+cargo build --locked --release --manifest-path meteor/consensus/Cargo.toml --bin audit_sensitive
+meteor/consensus/target/release/audit_sensitive RESULT.h5 AUDIT.h5
+```
+
+The provisional audit requires twelve points, 0.12 s span, four baseline phase
+coherences of at least 0.5, a spatial phase-rate RMS at most 5 rad/s, and apparent
+speed at least 10 km/s. It flags three of the four no-injection experimental
+tracks as not passing; one still passes and remains ambiguous. Thus this audit
+**does not establish reliable PMSE rejection**. A synthetic near-transverse
+head echo passes despite low radial speed, while a slowly advecting layer does
+not. Further work needs physically calibrated angular/trajectory consistency,
+realistic beam-dependent injections, labelled PMSE/noise intervals and robust
+handling of competing peaks before a production selection change.
+
+## Live shadow detector v2
+
+The new `select_sensitive` stage proposes strong- and weak-seed tracks without
+requiring radial displacement first. This allows nearly transverse echoes to
+be tested using angular motion. It consolidates competing peaks only when
+shared pulses agree in range, Doppler and receiver phase, choosing one point
+per pulse in a merged track. Distinct phase directions remain separate.
+
+For each proposal, phase intercepts are fitted independently for each beam.
+Circular phase-rate aliases are resolved jointly through the known array
+geometry. Parameters are fitted on each beam's early pulses and checked on its
+later pulses, explicitly comparing moving and stationary phase models. A
+separate range/Doppler model trained on the first two thirds predicts the last
+third against a stationary-range null. These are internal prediction checks
+on RANSAC-selected data, not independent statistical significance tests.
+
+Selection uses provisional engineering gates:
+
+- At least 12 points, 0.12 s span, and three later phase-test points.
+- A radial candidate needs at least 10 km/s radial motion, later-pulse median
+  range prediction error at most 0.75 km and improvement over stationary range
+  by more than 0.15 km, plus phase prediction at least 0.5.
+- An angular candidate needs at least four coherent baselines, phase-rate
+  residual at most 3 rad/s, later-pulse phase prediction at least 0.6 and
+  improvement over the stationary model by at least 0.1, with approximate
+  apparent speed between 10 and 100 km/s. The upper gate is a test limit,
+  not a physical assertion about all meteors.
+- Other proposals retain explicit unresolved, stationary-compatible or
+  phase-inconsistent reason codes. Accepted objects are still **candidates**.
+
+Tests include stationary beam-dependent phase offsets, a low-radial-speed
+transverse head echo, weak radial motion, competing Doppler peaks and distinct
+simultaneous directions. The original saved background excerpt has no accepted
+v2 head candidates; injections are retained. The weakest injection is still
+fragmented. Residual range/Doppler aliases can remain, so accepted counts are
+not calibrated meteor yields. Those limitations are why deployment is sampled
+shadow testing rather than a production catalogue replacement.
+
+### Operating the shadow test
+
+`receiver/install_sensitive_shadow.sh enable` installs only
+`pansy-sensitive-shadow.service` and its timer. It samples one second of latest
+completed MF/raw overlap, then waits 60 seconds after completion before the
+next run. Every fifth completed run adds a separate control injection, rotating
+through the three tested amplitude levels. All DSP, injection, grouping and
+selection are Rust; Python only reads/writes files and launches processes.
+
+Results are isolated under `/media/analysis/shadow/pansy_detection_v2`, in UTC-day
+folders, with separate candidate and selection HDF5 files. The state sidecar
+advances only after the run and any scheduled control finish. Unchanged input
+is not read again; empty MF intervals wait without completing a run. Complete
+candidate files can be retried after selection failure without rereading raw
+voltage. Original science metadata, checkpoints, installed libraries and
+acquisition services are not modified. The baseline stored in candidate files
+is a one-second replay and lacks the full live grouping-window context.
+
+The service is capped at half a CPU, 1 GiB RAM and 55 seconds per invocation,
+with lowest CPU/I/O priority. Raw inputs use the service's temporary runtime
+directory, removed on exit; only compact results persist. Results older than
+72 hours are expired only by this test's exact filename pattern. The real MF
+writer lock is shared (PrivateTmp must remain false), and service writes are
+restricted to its result directory, runtime directory and the MF lock file.
+
+Build on a Linux analysis host using `receiver/package_sensitive_shadow.sh`
+inside an isolated Git checkout. The binaries record the pinned source commit
+and are delivered through Git with SHA-256 checksums; do not install a compiler
+or copy source into the receiver production checkout for this test.
+
+```bash
+systemctl --user status pansy-sensitive-shadow.timer
+journalctl --user -u pansy-sensitive-shadow.service -n 80 --no-pager
+bash receiver/install_sensitive_shadow.sh disable
+```
+
+Disabling stops only the test timer and test worker and preserves results.
