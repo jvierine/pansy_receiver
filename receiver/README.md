@@ -136,3 +136,19 @@ reference. Install from an isolated checkout containing the checksum-verified
 Linux replay package with `bash receiver/install_sensitive_shadow.sh enable`.
 Disable only this test with `bash receiver/install_sensitive_shadow.sh disable`.
 See `meteor/consensus/README.md` for algorithm, sampling limits and controls.
+
+Deployment was verified on 2026-12-04 in the isolated checkout
+`/home/radar/src/pansy-sensitive-shadow-20261204`, using Git package tag
+`shadow/2026-12-04/sensitive-v2-linux-rootfix`. The unit sets
+`PANSY_PROCESSING_REPO_OVERRIDE` so the shared receiver configuration cannot
+redirect the test into the production checkout. The numerical package records
+its own source commit in each result. The production checkout remained at
+`3e4d454` and its receiver/search/grouping/fit services stayed active.
+
+Repeated live samples completed and advanced the state sidecar. A separate
+fixed-sample control completed under the same CPU/memory limits and retained
+181 unique injected-target pulse observations compared with zero for the
+baseline. That is a single controlled recovery example, not a measured real
+meteor yield or a validated false-alarm rate. The timer remains enabled for
+ongoing sampled testing; inspect both accepted and rejected candidates before
+considering a production replacement.
