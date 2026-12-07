@@ -422,8 +422,9 @@ transverse head echo, weak radial motion, competing Doppler peaks and distinct
 simultaneous directions. The original saved background excerpt has no accepted
 v2 head candidates; injections are retained. The weakest injection is still
 fragmented. Residual range/Doppler aliases can remain, so accepted counts are
-not calibrated meteor yields. Those limitations are why deployment is sampled
-shadow testing rather than a production catalogue replacement.
+not calibrated meteor yields. Those limitations prevent interpreting raw proposal counts as meteor yields.
+The sampled shadow remains a diagnostic; the independently deduplicated
+supplement described below now feeds the normal processing stream.
 
 ### Operating the shadow test
 
@@ -462,3 +463,51 @@ bash receiver/install_sensitive_shadow.sh disable
 ```
 
 Disabling stops only the test timer and test worker and preserves results.
+
+
+## Continuous supplemental detection
+
+As of 2026-12-07, `PANSY_SENSITIVE_DETECTION=1` enables the native supplement
+inside `cluster_mf.py`. Every completed ten-second search window is inspected,
+including a one-second lookback to join boundary events. The established strong
+selection runs first. A cheap Rust range/Doppler trigger then requests bounded
+one-second raw replays for weak moving proposals. Rust performs stationary-code
+subtraction, multiple-peak search, phase/motion validation and duplicate checks.
+Python copies arrays, launches binaries and serializes the existing metadata
+payload. The grouping completion checkpoint advances only after both stages
+finish; a failed replay is retried instead of silently skipped.
+
+Accepted additions use the normal `detections` metadata channel and the normal
+voltage cutter. The cutter waits two seconds behind grouping to accommodate
+bounded backdated starts. Native `xhat` coefficients follow the legacy mean-pulse
+epoch convention; longer tracks include a zero cubic term. Duplicate checks
+include nearby non-overlapping segments along an existing moving trajectory.
+Compact publication evidence is saved in `/media/analysis/sensitive_detection`.
+No injected or synthetic record can produce a publication payload.
+
+The 2026-12-07 00:30–00:35 UTC replay retained all 18 existing records, added two
+separate moving tracks and saved voltage cuts for both. Their peak excess SNRs
+were approximately 10.4 and 6.8 dB. Neither addition has production observations
+within half a second, so these examples are not extensions of existing tracks.
+This is a demonstrated gain on that interval, not an overall recall or
+false-alarm measurement. The weak-event downstream trajectory-fit thresholds
+remain separate from detection and raw-cut retention.
+
+The supplement rejects its stationary-compatible and phase-inconsistent
+proposals. It does not blanket-remove existing detections. `vet_strong` is a
+separate conservative stationary-layer audit and is not enabled in production.
+
+Build the Linux package with `receiver/package_sensitive_detection.sh` and
+deliver its committed artifacts through Git. Validate in an isolated output
+channel using `meteor/consensus/validate_sensitive_pipeline.py`, then enable
+with `receiver/install_sensitive_detection.sh enable PACKAGE VALIDATION`.
+The installer verifies binary checksums and requires recovered detections and
+voltage cuts in the validation summary. `disable` restores the established
+strong-only path. Acquisition services are not restarted.
+
+`raw_rti` reconstructs all range profiles for one pulse per beam in each 32 ms
+batch, independently of track selection. `overlay_rti` adds the existing and
+newly published tracks, and `detection-rti-plot` renders the comparison. Gray
+means no valid sampled raw pulse; white means power below the displayed lower
+limit. Unmarked signal is not automatically a missed meteor. Scientific arrays
+and provenance are stored in HDF5; figures contain only scientific labels.

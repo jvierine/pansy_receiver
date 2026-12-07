@@ -29,7 +29,8 @@ fn main() -> Result<()> {
     let sr = h.dataset("shadow_range_km")?.read_raw::<f32>()?;
     let sl = h.dataset("shadow_head_track_id")?.read_raw::<i32>()?;
     let analyzed = h.dataset("shadow_analyzed_sample_idx")?.read_raw::<u64>()?;
-    let mut f = ArticleLayout::new(240., 10.)?.figure(1., 235.)?;
+    let full = h.attr_names()?.iter().any(|n| n == "raw_range_profile");
+    let mut f = ArticleLayout::new(240., 10.)?.figure(1., 195.)?;
     let scale = f.scale(Scale::new(
         [5., 21.],
         Normalization::Linear,
@@ -38,7 +39,7 @@ fn main() -> Result<()> {
     let minute = (start / 60_000_000) % 1440;
     f.labels.push(Label::new(
         format!(
-            "PANSY: {} search peaks and retained detections",
+            "PANSY / Detection RTI / {}",
             chrono::DateTime::from_timestamp((start / 1_000_000) as i64, 0)
                 .unwrap()
                 .format("%Y-%m-%d")
@@ -47,12 +48,25 @@ fn main() -> Result<()> {
         8.,
     ));
     f.labels.push(Label::new(
-        "Blue: production; red: new head candidate; orange: sampled by new detector",
+        if full {
+            "Blue: existing detections; red: additional retained moving tracks"
+        } else {
+            "Blue: production; red: new head candidate; orange: sampled by new detector"
+        },
         120.,
         15.,
     ));
+    f.labels.push(Label::new(
+        if full {
+            "Five beams every 32 ms; peak per 50 ms and 0.3 km, before track selection"
+        } else {
+            "Saved search maxima before clustering; peak per 50 ms and 0.3 km"
+        },
+        120.,
+        22.,
+    ));
     for row in 0..5 {
-        let rect = Rect::new(24., 26. + row as f64 * 39., 192., 28.);
+        let rect = Rect::new(24., 32. + row as f64 * 30., 192., 22.);
         let mut axes = Axes::new(
             [0., 60.],
             [60., 140.1],
@@ -111,26 +125,32 @@ fn main() -> Result<()> {
             .filter_map(|((&t, &r), _)| point(t, r as f64))
             .collect();
         scatter(&mut p, &new, [0.85, 0.15, 0.1], 1.5)?;
-        let samples: Vec<_> = analyzed.iter().filter_map(|&t| point(t, 138.5)).collect();
-        scatter(&mut p, &samples, [0.95, 0.55, 0.05], 1.2)?;
+        if !full {
+            let samples: Vec<_> = analyzed.iter().filter_map(|&t| point(t, 138.5)).collect();
+            scatter(&mut p, &samples, [0.95, 0.55, 0.05], 1.2)?;
+        }
         let m = minute + row as u64;
         f.labels.push(Label::new(
             format!("{:02}:{:02} UTC", m / 60, m % 60),
             43.,
-            23. + row as f64 * 39.,
+            29. + row as f64 * 30.,
         ));
         f.panels.push(p);
     }
     f.colorbars.push(Colorbar::new(
-        Rect::new(220., 26., 2.5, 184.),
+        Rect::new(220., 32., 2.5, 142.),
         scale,
         "Peak power / median background (dB)",
         vec![5., 9., 13., 17., 21.],
     ));
     f.labels.push(Label::new(
-        "White: no saved peak in bin; gray: no valid search pulses; injections excluded",
+        if full {
+            "White: below 5 dB; gray: no valid raw sample; no injected signal"
+        } else {
+            "White: no saved peak in bin; gray: no valid search pulses; injections excluded"
+        },
         120.,
-        231.,
+        192.,
     ));
     f.save(&a[1])?;
     Ok(())

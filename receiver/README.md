@@ -152,3 +152,22 @@ baseline. That is a single controlled recovery example, not a measured real
 meteor yield or a validated false-alarm rate. The timer remains enabled for
 ongoing sampled testing; inspect both accepted and rejected candidates before
 considering a production replacement.
+
+
+## Continuous weak-head recovery
+
+The 2026-12-07 deployment enables `PANSY_SENSITIVE_DETECTION=1` in the production
+`main` checkout. The grouping service keeps its established strong detections
+and runs native triggering, bounded raw replay, phase/motion selection and
+deduplication before advancing each completion checkpoint. Accepted additions
+flow into the existing detection metadata and voltage cutter. A five-minute
+recorded comparison added two separate moving tracks to 18 existing records,
+and both additions reached voltage cuts. This is an interval-specific result.
+
+Use `receiver/package_sensitive_detection.sh` to build a checksum-verified Linux
+package, deploy through Git, and use `receiver/install_sensitive_detection.sh`
+to enable or disable it. The installer requires an isolated end-to-end
+validation containing both new detections and saved cuts. Inspect
+`SENSITIVE_WINDOW` and `SENSITIVE_ADDED` in the grouping log and verify the cut
+checkpoint continues to advance. The former sampled shadow test remains
+separate and must not be used as a production-yield count.
