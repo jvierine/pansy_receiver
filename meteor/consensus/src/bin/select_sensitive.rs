@@ -169,11 +169,9 @@ fn main() -> Result<()> {
                 .create("beam")?;
             payload
                 .new_dataset_builder()
-                .with_data(&[
-                    c.track.range_at_epoch_km,
-                    c.track.radial_velocity_km_s,
-                    0.5 * c.track.radial_acceleration_km_s2,
-                ])
+                .with_data(&pansy_meteor_consensus::publication::legacy_model(
+                    &c.track, &points,
+                ))
                 .create("xhat")?;
             payload
                 .new_attr::<u64>()

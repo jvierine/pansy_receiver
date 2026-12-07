@@ -28,6 +28,13 @@ else
 fi
 chmod 600 "$TEMP"
 mv "$TEMP" "$CONFIG"
+# Keep the already moved legacy module runnable on its next service restart.
+MESO_UNIT="$HOME/.config/systemd/user/pansy-meso-xc.service"
+if [[ -f "$MESO_UNIT" ]] && grep -q -- '-- python3 meso_xc.py' "$MESO_UNIT"; then
+  sed 's/-- python3 meso_xc.py/-- python3 -m python.obsolete.meso_xc/' "$MESO_UNIT" > "${MESO_UNIT}.new"
+  mv "${MESO_UNIT}.new" "$MESO_UNIT"
+  systemctl --user daemon-reload
+fi
 systemctl --user restart pansy-cluster-mf.service pansy-cut-meteors.service
 systemctl --user is-active pansy-cluster-mf.service pansy-cut-meteors.service
 printf 'Sensitive detection %sd in %s\n' "$MODE" "$ROOT"
