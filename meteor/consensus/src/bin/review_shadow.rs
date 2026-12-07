@@ -126,7 +126,7 @@ fn main() -> Result<()> {
                     old_heads += b;
                     new_only += (n > 0 && b == 0) as u64;
                     old_only += (b > 0 && n == 0) as u64;
-                    windows.extend(span.into_iter().map(|t| (t,t+1600)));
+                    windows.extend(span.into_iter().map(|t| (t, t + 1600)));
                     if let Some(case) = weak {
                         review.push(case);
                     }

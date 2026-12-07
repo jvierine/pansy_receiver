@@ -266,7 +266,7 @@ fn write_points(
     }
     Ok(())
 }
-fn run(mut input: Input, output: &Path, inject: f32) -> Result<()> {
+fn run(mut input: Input, output: &Path, inject: f32, save_rti: bool) -> Result<()> {
     ensure!(!output.exists(), "refusing to overwrite replay output");
     ensure!(
         inject.is_finite() && (0. ..=1.).contains(&inject),
@@ -276,6 +276,9 @@ fn run(mut input: Input, output: &Path, inject: f32) -> Result<()> {
     let gates: Vec<_> = ((60. / (C / 2e9)).floor() as usize..=(170. / (C / 2e9)).floor() as usize)
         .step_by(2)
         .collect();
+    let range_axis: Vec<f64> = gates.iter().map(|&g| g as f64 * C / 2e9).collect();
+    let mut raw_rti = vec![];
+    let mut residual_rti = vec![];
     let mut filter = Filter::new(gates, TXLEN, 8, 256)?;
     let (mut original, mut original_phase, mut all, mut phases, mut branch) =
         (vec![], vec![], vec![], vec![], vec![]);
@@ -320,6 +323,11 @@ fn run(mut input: Input, output: &Path, inject: f32) -> Result<()> {
             }
         }
         let plain = filter.process(rx, CHANNELS, IPP, tx)?;
+        if save_rti {
+            raw_rti.extend(plain.power.chunks_exact(plain.nfft).map(|row| {
+                10. * (row.iter().copied().fold(0., f32::max) / plain.median_power).log10()
+            }));
+        }
         let peak = plain.peaks(0., 1, 4, 16)?.remove(0);
         let mut point = observation(input.samples[p], &peak);
         floors.push(plain.median_power);
@@ -359,6 +367,11 @@ fn run(mut input: Input, output: &Path, inject: f32) -> Result<()> {
             coarse_gate = candidate.range_sample;
         }
         let projected = filter.process_reject_stationary(&residual, CHANNELS, IPP, tx)?;
+        if save_rti {
+            residual_rti.extend(projected.power.chunks_exact(projected.nfft).map(|row| {
+                10. * (row.iter().copied().fold(0., f32::max) / projected.median_power).log10()
+            }));
+        }
         for peak in projected.peaks(2., 4, 4, 16)? {
             let q = observation(input.samples[p], &peak);
             // Original cell is already represented by the unmodified branch.
@@ -428,6 +441,24 @@ fn run(mut input: Input, output: &Path, inject: f32) -> Result<()> {
     let new_hits = matching_injection(&all, &proposed);
     let temporary = output.with_extension(format!("{}.partial", std::process::id()));
     let file = hdf5::File::create(&temporary)?;
+    if save_rti {
+        let g = file.create_group("preselection_rti")?;
+        g.new_dataset_builder()
+            .with_data(&range_axis)
+            .create("range_km")?;
+        g.new_dataset_builder()
+            .with_data(&original.iter().map(|p| p.sample_idx).collect::<Vec<_>>())
+            .create("sample_idx")?;
+        for (name, values) in [
+            ("original_peak_power_over_median_db", &raw_rti),
+            ("residual_peak_power_over_median_db", &residual_rti),
+        ] {
+            g.new_dataset::<f32>()
+                .shape([original.len(), range_axis.len()])
+                .create(name)?
+                .write_raw(values)?;
+        }
+    }
     file.new_dataset_builder()
         .with_data(
             option_env!("PANSY_NATIVE_BUILD_REVISION")
@@ -479,10 +510,12 @@ fn run(mut input: Input, output: &Path, inject: f32) -> Result<()> {
     Ok(())
 }
 fn main() -> Result<()> {
-    let args: Vec<_> = std::env::args().skip(1).collect();
+    let mut args: Vec<_> = std::env::args().skip(1).collect();
+    let save_rti = args.iter().any(|a| a == "--rti");
+    args.retain(|a| a != "--rti");
     ensure!(
         args.len() == 2 || args.len() == 4,
-        "usage: raw_sensitive INPUT.h5|--synthetic OUTPUT.h5 [--inject NOISE_RMS_RATIO]"
+        "usage: raw_sensitive INPUT.h5|--synthetic OUTPUT.h5 [--inject NOISE_RMS_RATIO] [--rti]"
     );
     let inject = if args.len() == 4 {
         ensure!(args[2] == "--inject", "expected --inject");
@@ -495,7 +528,7 @@ fn main() -> Result<()> {
     } else {
         load(Path::new(&args[0]))?
     };
-    run(input, Path::new(&args[1]), inject)
+    run(input, Path::new(&args[1]), inject, save_rti)
 }
 
 #[cfg(test)]
@@ -511,7 +544,7 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        run(synthetic(), &path, 0.).unwrap();
+        run(synthetic(), &path, 0., true).unwrap();
         let f = hdf5::File::open(&path).unwrap();
         let old = f.group("baseline").unwrap();
         let new = f.group("experimental").unwrap();
