@@ -285,3 +285,5 @@ pub fn split(points: &[Point], c: &Config) -> Result<Vec<Track>> {
 pub mod trigger;
 
 pub mod strong_veto;
+
+pub mod publication;

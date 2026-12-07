@@ -65,11 +65,12 @@ fn main() -> Result<()> {
         }
         let hits = (0..t.len())
             .filter(|&i| {
-                seen.iter().any(|&(s, x, y)| {
-                    s.abs_diff(t[i]) <= 8000
-                        && (x - r[i] as f64).abs() < 0.75
-                        && (y - v[i] as f64).abs() < 8000.
-                })
+                pansy_meteor_consensus::publication::matches_existing(
+                    t[i],
+                    r[i] as f64,
+                    v[i] as f64,
+                    &seen,
+                )
             })
             .count();
         if hits >= 4 && hits * 3 >= t.len() {
