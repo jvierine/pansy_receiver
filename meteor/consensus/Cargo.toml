@@ -15,6 +15,7 @@ static-hdf5 = ["hdf5/static", "hdf5/zlib"]
 pansy-meteor-matched-filter = { path = "../matched_filter" }
 rustfft = "6.4"
 anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 hdf5 = { package = "hdf5-metno", version = "0.12" }
 nalgebra = { version = "0.33", default-features = false, features = ["std"] }
 rdigital_rf = { git = "https://github.com/jvierine/rdigital_rf", rev = "a85f9c809ad39b4beb6e069ab573b699d65613ed" }

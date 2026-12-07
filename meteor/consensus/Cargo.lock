@@ -316,6 +316,7 @@ name = "pansy-meteor-consensus"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "hdf5-metno",
  "nalgebra",
  "pansy-meteor-matched-filter",
