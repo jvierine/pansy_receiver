@@ -281,3 +281,5 @@ pub fn split(points: &[Point], c: &Config) -> Result<Vec<Track>> {
     }
     Ok(tracks)
 }
+
+pub mod trigger;

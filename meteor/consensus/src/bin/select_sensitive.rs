@@ -132,6 +132,54 @@ fn main() -> Result<()> {
                 }
             }
         }
+        if is_head && !injection {
+            // Ready-to-write Digital Metadata payload; arithmetic stays native.
+            let payload = out.create_group(&format!("retained_{id}"))?;
+            let ids = &c.track.members;
+            payload
+                .new_dataset_builder()
+                .with_data(&ids.iter().map(|&i| samples[i]).collect::<Vec<_>>())
+                .create("tx_idx")?;
+            for (name, data) in [
+                (
+                    "range",
+                    ids.iter()
+                        .map(|&i| points[i].range_km as f32)
+                        .collect::<Vec<_>>(),
+                ),
+                (
+                    "doppler",
+                    ids.iter()
+                        .map(|&i| (points[i].radial_velocity_km_s * 1000.) as f32)
+                        .collect(),
+                ),
+                (
+                    "snr",
+                    ids.iter().map(|&i| points[i].snr_linear as f32).collect(),
+                ),
+            ] {
+                payload
+                    .new_dataset_builder()
+                    .with_data(&data)
+                    .create(name)?;
+            }
+            payload
+                .new_dataset_builder()
+                .with_data(&ids.iter().map(|&i| beams[i] as i32).collect::<Vec<_>>())
+                .create("beam")?;
+            payload
+                .new_dataset_builder()
+                .with_data(&[
+                    c.track.range_at_epoch_km,
+                    c.track.radial_velocity_km_s,
+                    0.5 * c.track.radial_acceleration_km_s2,
+                ])
+                .create("xhat")?;
+            payload
+                .new_attr::<u64>()
+                .create("epoch_sample")?
+                .write_scalar(&c.track.epoch_sample)?;
+        }
         let row = out.create_group(&format!("track_{k}"))?;
         row.new_attr::<i32>()
             .create("decision")?
