@@ -146,7 +146,7 @@ def cut_raw_voltage(i0,i1,rmodel,n_pad=100000,beams=[0],rx_ch=["ch000","ch001","
 
 
 
-def cut_block():
+def cut_block(checkpoint=None, grouping_checkpoint=None):
 
     os.makedirs(pc.cut_metadata_dir,exist_ok=True)
 
@@ -189,11 +189,15 @@ def cut_block():
         print("found no cut end. using start of detections")
         start_idx=bm[0]
 
-    checkpoint=os.path.expanduser("~/.local/state/pansy_receiver/cut_complete_v1.h5")
-    grouping_checkpoint=os.path.expanduser("~/.local/state/pansy_receiver/cluster_phase_v1.h5")
+    checkpoint=checkpoint or os.path.expanduser("~/.local/state/pansy_receiver/cut_complete_v1.h5")
+    grouping_checkpoint=grouping_checkpoint or os.path.expanduser("~/.local/state/pansy_receiver/cluster_phase_v1.h5")
     if os.path.exists(checkpoint):
         start_idx=read_progress(checkpoint)
     end_idx=read_progress(grouping_checkpoint) if os.path.exists(grouping_checkpoint) else bm[1]+1
+    if os.environ.get("PANSY_SENSITIVE_DETECTION", "0") == "1":
+        # Raw replay can recover a head starting just before its trigger window.
+        # Delay the cutter so these bounded backdated records remain visible.
+        end_idx-=2*sr
     end_idx=min(end_idx,start_idx+300*sr)
     windows=inclusive_chunks(start_idx,end_idx-1,dt*sr)
     if not windows:

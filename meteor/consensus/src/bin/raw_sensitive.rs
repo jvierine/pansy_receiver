@@ -337,6 +337,7 @@ fn run(mut input: Input, output: &Path, inject: f32, save_rti: bool) -> Result<(
                 if (point.range_km - r[p] as f64).abs() > 0.001
                     || (point.radial_velocity_km_s * 1000. - v[p] as f64).abs() > 1.
                 {
+                    eprintln!("PEAK_MISMATCH sample={} saved_range_km={} replay_range_km={} saved_doppler_m_s={} replay_doppler_m_s={} saved_snr_linear={} replay_snr_linear={}",input.samples[p],r[p],point.range_km,v[p],point.radial_velocity_km_s*1000.,s[p],point.snr_linear);
                     mismatches += 1;
                 }
                 point.snr_linear = s[p] as f64;

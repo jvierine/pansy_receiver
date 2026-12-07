@@ -530,12 +530,24 @@ def analyze_until_now():
         i0=start_idx+i*dt
         i1=start_idx+i*dt+dt
 
-        read_start=i0-32000 if phase_checkpoint is not None else i0
-        txpa,txidxa,rnga,dopa,snra,beam=read_mf_output(dm_mf,read_start,i1)
+        sensitive=os.environ.get("PANSY_SENSITIVE_DETECTION", "0") == "1"
+        if sensitive and phase_checkpoint is None:
+            raise ValueError("sensitive detection requires the rust_phase completion checkpoint")
+        read_start=i0-1_032_000 if sensitive else (i0-32000 if phase_checkpoint is not None else i0)
+        txpa,txidxa,rnga,dopa,snra,beam=read_mf_output(dm_mf,read_start,i1,snr_threshold=2 if sensitive else 7)
+        weak_observations=(txidxa,rnga,dopa,snra)
         if phase_checkpoint is not None:
             keep=(txidxa>=i0)&(txidxa<i1)
             txpa,txidxa,rnga,dopa,snra,beam=[x[keep] for x in (txpa,txidxa,rnga,dopa,snra,beam)]
-        find_clusters(txpa,txidxa,rnga,dopa,snra,beam,dmw)
+        if sensitive:
+            # Keep the established strong-echo selection, then add independently
+            # validated weak tracks before committing this window's frontier.
+            strong=snra>7
+            find_clusters(*[x[strong] for x in (txpa,txidxa,rnga,dopa,snra,beam)],dmw)
+            from meteor_sensitive_grouping import supplement
+            supplement(*weak_observations,i0,i1,dmw,pc.detections_metadata_dir)
+        else:
+            find_clusters(txpa,txidxa,rnga,dopa,snra,beam,dmw)
         if phase_checkpoint is not None:
             write_progress(phase_checkpoint,i1)
         
