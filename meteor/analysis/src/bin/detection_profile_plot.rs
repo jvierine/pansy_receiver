@@ -45,7 +45,7 @@ fn main() -> Result<()> {
         (
             1,
             "residual_peak_power_over_median_db",
-            "After stationary-echo subtraction; red: retained head",
+            "After stationary-echo subtraction; fine red trace beside retained head",
         ),
     ] {
         let raw = g.dataset(name)?.read_raw::<f32>()?;
@@ -80,15 +80,15 @@ fn main() -> Result<()> {
                 .filter(|(_, l)| **l >= 0)
                 .map(|((&t, &r), _)| [(t - epoch) as f64 / 1e6, r as f64])
                 .collect();
-            p.marker_groups(&[MarkerGroup {
-                label: "Retained",
-                points: &xy,
-                style: MarkerStyle {
-                    shape: MarkerShape::Circle,
-                    size_pt: 2.,
-                    color: [0.85, 0.15, 0.1],
-                },
-            }])?;
+            let axes = p.axes.as_ref().unwrap();
+            let offset = (axes.xlim[1] - axes.xlim[0]) / p.rect.width * 0.6;
+            let mut line = Line::new(
+                xy.into_iter().map(|[t, r]| [t - offset, r]).collect(),
+                "#d92619",
+            );
+            line.width_pt = 0.25;
+            line.opacity = 0.65;
+            p.push(Layer::Line(line));
         }
         f.labels
             .push(Label::new(title, 100., 12. + row as f64 * 48.));

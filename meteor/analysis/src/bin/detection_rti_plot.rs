@@ -1,16 +1,31 @@
 //! Render native HDF5 search-peak RTI. Scientific provenance stays in source.
 use anyhow::{ensure, Result};
 use rustplotlib::*;
-fn scatter(p: &mut Panel, points: &[[f64; 2]], color: [f64; 3], size: f64) -> Result<()> {
-    p.marker_groups(&[MarkerGroup {
-        label: "Detection",
-        points,
-        style: MarkerStyle {
-            shape: MarkerShape::Circle,
-            size_pt: size,
-            color,
-        },
-    }])?;
+fn mark_tracks(p: &mut Panel, points: &[[f64; 2]], color: [f64; 3]) -> Result<()> {
+    // Put a hairline beside each echo instead of painting over its pixels.
+    let axes = p.axes.as_ref().unwrap();
+    let offset = (axes.xlim[1] - axes.xlim[0]) / p.rect.width * 0.6;
+    let color = format!(
+        "#{:02x}{:02x}{:02x}",
+        (color[0] * 255.) as u8,
+        (color[1] * 255.) as u8,
+        (color[2] * 255.) as u8
+    );
+    let mut trace = vec![];
+    let mut previous: Option<[f64; 2]> = None;
+    for &point in points {
+        if let Some(last) = previous {
+            if point[0] <= last[0] || point[0] - last[0] > 0.15 || (point[1] - last[1]).abs() > 2. {
+                trace.push([f64::NAN, f64::NAN]);
+            }
+        }
+        trace.push([point[0] - offset, point[1]]);
+        previous = Some(point);
+    }
+    let mut line = Line::new(trace, color);
+    line.width_pt = 0.25;
+    line.opacity = 0.65;
+    p.push(Layer::Line(line));
     Ok(())
 }
 fn main() -> Result<()> {
@@ -49,7 +64,7 @@ fn main() -> Result<()> {
     ));
     f.labels.push(Label::new(
         if full {
-            "Blue: existing detections; red: additional retained moving tracks"
+            "Fine traces beside echoes: blue existing; red additional detections"
         } else {
             "Blue: production; red: new head candidate; orange: sampled by new detector"
         },
@@ -116,7 +131,7 @@ fn main() -> Result<()> {
             .zip(&pr)
             .filter_map(|(&t, &r)| point(t, r))
             .collect();
-        scatter(&mut p, &old, [0., 0.35, 0.8], 1.2)?;
+        mark_tracks(&mut p, &old, [0., 0.35, 0.8])?;
         let new: Vec<_> = st
             .iter()
             .zip(&sr)
@@ -124,10 +139,10 @@ fn main() -> Result<()> {
             .filter(|(_, l)| **l >= 0)
             .filter_map(|((&t, &r), _)| point(t, r as f64))
             .collect();
-        scatter(&mut p, &new, [0.85, 0.15, 0.1], 1.5)?;
+        mark_tracks(&mut p, &new, [0.85, 0.15, 0.1])?;
         if !full {
             let samples: Vec<_> = analyzed.iter().filter_map(|&t| point(t, 138.5)).collect();
-            scatter(&mut p, &samples, [0.95, 0.55, 0.05], 1.2)?;
+            mark_tracks(&mut p, &samples, [0.95, 0.55, 0.05])?;
         }
         let m = minute + row as u64;
         f.labels.push(Label::new(
