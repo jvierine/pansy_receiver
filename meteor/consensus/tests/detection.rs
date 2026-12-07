@@ -123,3 +123,26 @@ fn competing_doppler_peaks_are_one_echo_but_distinct_directions_survive() {
     );
     assert_eq!(c.len(), 2);
 }
+
+#[test]
+fn strong_veto_requires_both_stationary_range_and_phase_evidence() {
+    let (mut p, s, b) = data(-4., 0., true);
+    for x in &mut p {
+        x.range_km = 100.;
+    }
+    let ids: Vec<_> = (0..p.len()).collect();
+    assert!(
+        pansy_meteor_consensus::strong_veto::stationary_layer(&p, &s, &b, &ids, &geometry())
+            .unwrap()
+    );
+    let (p, s, b) = data(-4., 0., false);
+    assert!(
+        !pansy_meteor_consensus::strong_veto::stationary_layer(&p, &s, &b, &ids, &geometry())
+            .unwrap()
+    );
+    let (p, s, b) = data(0.1, 0.2, false);
+    assert!(
+        !pansy_meteor_consensus::strong_veto::stationary_layer(&p, &s, &b, &ids, &geometry())
+            .unwrap()
+    );
+}
