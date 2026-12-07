@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 def execute(arguments):
-    subprocess.run([str(a) for a in arguments], check=True, timeout=180)
+    subprocess.run(["nice", "-n", "10", *[str(a) for a in arguments]], check=True, timeout=180)
 
 
 def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_root):

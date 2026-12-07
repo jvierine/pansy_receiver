@@ -7,13 +7,15 @@ from meteor_progress import read_progress, write_progress
 
 
 @pytest.mark.parametrize("fail", [False, True, "empty"])
-def test_short_final_window_and_failed_write_checkpoint(tmp_path, monkeypatch, fail):
+@pytest.mark.parametrize("sensitive", [False, True])
+def test_short_final_window_and_failed_write_checkpoint(tmp_path, monkeypatch, fail, sensitive):
+    monkeypatch.setenv("PANSY_SENSITIVE_DETECTION", "1" if sensitive else "0")
     monkeypatch.setenv("HOME",str(tmp_path))
     state=tmp_path/".local/state/pansy_receiver"
     state.mkdir(parents=True)
     first=1_000_000
     end=2_000_000
-    write_progress(state/"cluster_phase_v1.h5",end)
+    write_progress(state/"cluster_phase_v1.h5",end+(2_000_000 if sensitive else 0))
     samples=first+np.arange(6)*8000
     record=dict(tx_idx=samples,xhat=np.zeros(3),range=np.ones(6)*100,
                 doppler=np.ones(6)*-20000,snr=np.ones(6)*20,beam=np.zeros(6))

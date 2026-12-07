@@ -60,3 +60,29 @@ class PhasePipelineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_weak_replay_failure_keeps_grouping_checkpoint(tmp_path, monkeypatch):
+    import pytest
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PANSY_GROUPING_BACKEND", "rust_phase")
+    monkeypatch.setenv("PANSY_SENSITIVE_DETECTION", "1")
+    checkpoint=tmp_path/".local/state/pansy_receiver/cluster_phase_v1.h5"
+    checkpoint.parent.mkdir(parents=True)
+    write_progress(checkpoint,90_000_000)
+    det=tmp_path/"detections"
+    det.mkdir()
+    samples=np.array([90_010_000,90_020_000],dtype=np.uint64)
+    arrays=(np.ones(2)*1e10,samples,np.ones(2)*100,np.ones(2)*-20000,np.array([3.5,20.]),np.zeros(2))
+    with patch.object(cluster_mf.pc,"detections_metadata_dir",str(det)), \
+         patch.object(cluster_mf,"metadata_bounds",return_value=(object(),(10_000_000,20_000_000))), \
+         patch.object(cluster_mf,"read_completed_frontier",return_value=100_000_000), \
+         patch.object(cluster_mf.drf,"DigitalMetadataWriter",return_value=object()), \
+         patch.object(cluster_mf.drf,"DigitalRFReader",return_value=SimpleNamespace(get_bounds=lambda ch:(0,200_000_000))), \
+         patch.object(cluster_mf,"read_mf_output",return_value=arrays), \
+         patch.object(cluster_mf,"find_clusters") as strong, \
+         patch("meteor_sensitive_grouping.supplement",side_effect=RuntimeError("raw replay failed")):
+        with pytest.raises(RuntimeError,match="raw replay failed"):
+            cluster_mf.analyze_until_now()
+        assert len(strong.call_args.args[1])==1
+    assert read_progress(checkpoint)==90_000_000
