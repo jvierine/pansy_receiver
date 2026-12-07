@@ -13,8 +13,10 @@ anyhow = { version = "1", optional = true }
 hdf5 = { package = "hdf5-metno", version = "0.12", optional = true }
 rustplotlib = { git = "https://github.com/jvierine/rustplotlib.git", rev = "96e8aaa", optional = true }
 
+chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
+
 [features]
-plotting = ["dep:anyhow", "dep:hdf5", "dep:rustplotlib"]
+plotting = ["dep:anyhow", "dep:hdf5", "dep:rustplotlib", "dep:chrono"]
 
 [[bin]]
 name = "meteor-plot"
@@ -24,4 +26,9 @@ required-features = ["plotting"]
 [[bin]]
 name = "detection-rti-plot"
 path = "src/bin/detection_rti_plot.rs"
+required-features = ["plotting"]
+
+[[bin]]
+name = "detection-profile-plot"
+path = "src/bin/detection_profile_plot.rs"
 required-features = ["plotting"]

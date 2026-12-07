@@ -3,7 +3,7 @@ use anyhow::{ensure, Result};
 use rustplotlib::*;
 fn scatter(p: &mut Panel, points: &[[f64; 2]], color: [f64; 3], size: f64) -> Result<()> {
     p.marker_groups(&[MarkerGroup {
-        label: "",
+        label: "Detection",
         points,
         style: MarkerStyle {
             shape: MarkerShape::Circle,
@@ -37,13 +37,18 @@ fn main() -> Result<()> {
     )?);
     let minute = (start / 60_000_000) % 1440;
     f.labels.push(Label::new(
-        "PANSY: search peaks and retained detections",
-        25.,
+        format!(
+            "PANSY: {} search peaks and retained detections",
+            chrono::DateTime::from_timestamp((start / 1_000_000) as i64, 0)
+                .unwrap()
+                .format("%Y-%m-%d")
+        ),
+        120.,
         8.,
     ));
     f.labels.push(Label::new(
         "Blue: production; red: new head candidate; orange: sampled by new detector",
-        25.,
+        120.,
         15.,
     ));
     for row in 0..5 {
@@ -61,7 +66,7 @@ fn main() -> Result<()> {
         axes.xticks = (0..=12).map(|i| i as f64 * 5.).collect();
         axes.yticks = vec![70., 90., 110., 130.];
         if row < 4 {
-            axes.xticklabels = Some(vec![String::new(); 13]);
+            axes.xticks.clear();
         }
         let mut p = Panel::new(rect, axes);
         let mut pixels = Vec::with_capacity(267 * 1200);
@@ -111,7 +116,7 @@ fn main() -> Result<()> {
         let m = minute + row as u64;
         f.labels.push(Label::new(
             format!("{:02}:{:02} UTC", m / 60, m % 60),
-            24.,
+            43.,
             23. + row as f64 * 39.,
         ));
         f.panels.push(p);
@@ -124,7 +129,7 @@ fn main() -> Result<()> {
     ));
     f.labels.push(Label::new(
         "White: no saved peak in bin; gray: no valid search pulses; injections excluded",
-        25.,
+        120.,
         231.,
     ));
     f.save(&a[1])?;
