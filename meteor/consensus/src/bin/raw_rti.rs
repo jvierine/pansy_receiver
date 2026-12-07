@@ -39,7 +39,7 @@ fn main() -> Result<()> {
     let md = Metadata::open(&a[1])?;
     let rows = md.read(start..end, &["tx_pwr"])?;
     let mut rf = Reader::open([a[0].as_str()])?;
-    rf.set_cache_byte_limit(64 * 1024 * 1024);
+    rf.set_cache_byte_limit(64 * 1024 * 1024)?;
     let (nt, nr) = (6000, 267);
     let mut image = vec![f32::NAN; nt * nr];
     let mut coverage = vec![0u32; nt];
