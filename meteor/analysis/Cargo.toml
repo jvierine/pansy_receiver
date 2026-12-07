@@ -20,3 +20,8 @@ plotting = ["dep:anyhow", "dep:hdf5", "dep:rustplotlib"]
 name = "meteor-plot"
 path = "src/bin/plot.rs"
 required-features = ["plotting"]
+
+[[bin]]
+name = "detection-rti-plot"
+path = "src/bin/detection_rti_plot.rs"
+required-features = ["plotting"]
