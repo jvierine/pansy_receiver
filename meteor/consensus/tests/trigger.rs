@@ -1,0 +1,34 @@
+use pansy_meteor_consensus::{trigger::replay_windows, Point};
+fn points(stationary: bool) -> Vec<Point> {
+    (0..40)
+        .map(|i| {
+            let t = i as f64 * 0.008;
+            Point {
+                sample_idx: 1_796_603_529_977_598 + i * 8000,
+                range_km: 100. - if stationary { 0. } else { 30. * t },
+                radial_velocity_km_s: -30.,
+                snr_linear: 3.5,
+            }
+        })
+        .collect()
+}
+#[test]
+fn weak_moving_track_triggers_one_raw_window() {
+    let p = points(false);
+    let windows = replay_windows(&p).unwrap();
+    assert_eq!(windows.len(), 1);
+    assert!(windows[0] <= p[0].sample_idx);
+    assert!(windows[0] + 1_000_000 > p.last().unwrap().sample_idx);
+}
+#[test]
+fn stationary_range_with_large_doppler_does_not_trigger() {
+    assert!(replay_windows(&points(true)).unwrap().is_empty());
+}
+#[test]
+fn strong_tracks_are_left_to_existing_pipeline() {
+    let mut p = points(false);
+    for x in &mut p {
+        x.snr_linear = 20.;
+    }
+    assert!(replay_windows(&p).unwrap().is_empty());
+}
