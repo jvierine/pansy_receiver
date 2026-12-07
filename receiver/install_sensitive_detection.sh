@@ -22,9 +22,9 @@ TEMP="$(mktemp "${CONFIG}.XXXXXX")"
 trap 'rm -f "$TEMP"' EXIT
 awk '!/^(export )?PANSY_SENSITIVE_(DETECTION|BIN_DIR|SOURCE_ROOT|AUDIT_ROOT)=/' "$CONFIG" > "$TEMP"
 if [[ "$MODE" == enable ]]; then
-  printf '\nPANSY_SENSITIVE_DETECTION=1\nPANSY_SENSITIVE_BIN_DIR=%q\n' "$PACKAGE/replay-bin" >> "$TEMP"
+  printf '\nexport PANSY_SENSITIVE_DETECTION=1\nexport PANSY_SENSITIVE_BIN_DIR=%q\n' "$PACKAGE/replay-bin" >> "$TEMP"
 else
-  printf '\nPANSY_SENSITIVE_DETECTION=0\n' >> "$TEMP"
+  printf '\nexport PANSY_SENSITIVE_DETECTION=0\n' >> "$TEMP"
 fi
 chmod 600 "$TEMP"
 mv "$TEMP" "$CONFIG"
