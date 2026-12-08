@@ -5,6 +5,20 @@ use std::sync::Arc;
 
 mod ffi;
 
+/// Match the live Python calibration's float32 operation order exactly:
+/// sqrt(power[0]) / sqrt(power[ch]), NOT sqrt(power[0] / power[ch]).
+/// The algebraic rewrite can move a gain by one ULP and change the winning
+/// Doppler bin when two broad spectral-peak cells are nearly tied.
+pub fn receiver_voltage_scales(power: &[f32], channels: usize) -> Result<Vec<f32>> {
+    ensure!(channels > 0 && power.len() >= channels, "calibration shape");
+    ensure!(
+        power[..channels].iter().all(|p| p.is_finite() && *p > 0.),
+        "calibration power"
+    );
+    let reference = power[0].sqrt();
+    Ok(power[..channels].iter().map(|p| reference / p.sqrt()).collect())
+}
+
 pub struct Filter {
     gates: Vec<usize>,
     txlen: usize,

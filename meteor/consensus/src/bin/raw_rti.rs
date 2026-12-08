@@ -1,7 +1,7 @@
 //! Bounded raw range/Doppler-maximum RTI, independent of track selection.
 //! One pulse per beam per 20-IPP batch: five beams every 32 ms.
 use anyhow::{ensure, Result};
-use pansy_meteor_matched_filter::Filter;
+use pansy_meteor_matched_filter::{receiver_voltage_scales, Filter};
 use rdigital_rf::{
     metadata::{Numeric, Reader as Metadata},
     Reader,
@@ -25,12 +25,8 @@ fn main() -> Result<()> {
     ensure!(start % 60_000_000 == 0, "minute alignment");
     let cal = hdf5::File::open(std::path::Path::new(&a[2]).join("data/mesocal.h5"))?
         .dataset("pwr")?
-        .read_raw::<f64>()?;
-    ensure!(cal.len() >= 7, "calibration shape");
-    let scales: Vec<f32> = cal[..7]
-        .iter()
-        .map(|&x| (cal[0] / x).sqrt() as f32)
-        .collect();
+        .read_raw::<f32>()?;
+    let scales = receiver_voltage_scales(&cal, 7)?;
     let c: f64 = 299792458.;
     let gates: Vec<_> = ((60. / (c / 2e9)).floor() as usize..=(170. / (c / 2e9)).floor() as usize)
         .step_by(2)

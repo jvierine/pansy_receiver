@@ -477,6 +477,17 @@ Python copies arrays, launches binaries and serializes the existing metadata
 payload. The grouping completion checkpoint advances only after both stages
 finish; a failed replay is retried instead of silently skipped.
 
+Raw replay and the production search must use identical float32 voltage gains:
+`sqrt(power[0]) / sqrt(power[channel])`, with both square roots evaluated before
+division. Rewriting this as `sqrt(power[0] / power[channel])` is not bit-equivalent.
+On the 2026-12-07 16:07 UTC input it moved three receiver gains by one ULP,
+turning two almost tied Doppler cells into an exact tie; the replay selected
+0 m/s instead of the saved +1557 m/s coarse bin and correctly failed its strict
+comparison, holding grouping/cut/fit progress. The native replay and raw RTI
+now share the production-order calibration helper and a bit-pattern regression
+test. Validation tolerances and the fail-closed completion checkpoint are not
+relaxed to work around calibration differences.
+
 Accepted additions use the normal `detections` metadata channel and the normal
 voltage cutter. The cutter waits two seconds behind grouping to accommodate
 bounded backdated starts. Native `xhat` coefficients follow the legacy mean-pulse

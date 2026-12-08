@@ -4,7 +4,7 @@ use pansy_meteor_consensus::{
     phase::{split_phase, split_phase_sensitive},
     Config, Point, Track,
 };
-use pansy_meteor_matched_filter::{Filter, Peak};
+use pansy_meteor_matched_filter::{receiver_voltage_scales, Filter, Peak};
 use rustfft::num_complex::Complex32;
 use std::{path::Path, time::Instant};
 const C: f64 = 299792458.;
@@ -45,14 +45,7 @@ fn load(path: &Path) -> Result<Input> {
     );
     ensure!(f.dataset("tx_iq")?.shape() == [n, TXLEN, 2], "TX shape");
     let power = f.dataset("calibration_power")?.read_raw::<f32>()?;
-    ensure!(
-        power.len() >= CHANNELS && power[..CHANNELS].iter().all(|p| p.is_finite() && *p > 0.),
-        "calibration power"
-    );
-    let gain = power[..CHANNELS]
-        .iter()
-        .map(|p| (power[0] / p).sqrt())
-        .collect();
+    let gain = receiver_voltage_scales(&power, CHANNELS)?;
     let phase = (0..5)
         .map(|b| f.dataset(&format!("phasecal{b}"))?.read_raw::<f32>())
         .collect::<Result<Vec<_>, _>>()?;
