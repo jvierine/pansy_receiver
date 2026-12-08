@@ -1,5 +1,23 @@
 # PANSY Receiver Agent Notes
 
+## Detector adoption gate (Juha, 2026-12-08)
+
+- Keep the supplemental weak-meteor detector out of the production writer until
+  reviewed, equal-exposure real-voltage tests show a genuine improvement without
+  unacceptable false positives or encounter-counting regressions. Use isolated
+  replay/shadow outputs during development, not the live metadata/checkpoints.
+- The objective is more genuine weak short arcs while counting each physical
+  meteor once. A long arc split across windows or strong/weak branches must not
+  be counted as two meteors; genuinely separate nearby meteors must not be merged.
+- Longer recovered arc duration is not required, and short genuine arcs are
+  acceptable. Extra record counts alone do not establish extra physical meteors.
+- The supplement was disabled on 2026-12-08 after a strict replay mismatch stalled
+  grouping/cuts/fits. The calibration fix and two recovered examples do not by
+  themselves justify re-enabling it. See meteor/consensus/README.md for the audit.
+- Do not reset checkpoints to hide backlog or restart acquisition for detector
+  testing/adoption. Choose benchmark cases from recent data when no user-supplied
+  timestamps are available.
+
 Date: 2026-06-03
 
 Local repo: `/Users/jvi019/src/pansy_receiver`

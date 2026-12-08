@@ -34,3 +34,16 @@ pub fn matches_existing(
         (r + v / 1000. * dt - range_km).abs() < 0.75 && (v - velocity_m_s).abs() < 8000.
     })
 }
+
+/// The existing publication guard, shared with the CLI so encounter-counting
+/// regressions exercise the actual decision rather than an imitation of it.
+pub fn duplicates_existing_track(
+    proposal: &[(u64, f64, f64)],
+    existing: &[(u64, f64, f64)],
+) -> bool {
+    let hits = proposal
+        .iter()
+        .filter(|&&(t, r, v)| matches_existing(t, r, v, existing))
+        .count();
+    hits >= 4 && hits * 3 >= proposal.len()
+}

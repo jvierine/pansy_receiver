@@ -528,9 +528,10 @@ A read-only audit of 2026-12-07 09:00–16:07:10 UTC found 1,150 established
 detection records and 131 supplemental records, with voltage cuts for all 131.
 The additional records span 0.12–0.824 seconds (median 0.168 seconds). This is
 an 11.4% record-count increase, not an independently measured true-meteor recall
-gain. It does not demonstrate long continuous arc recovery. In particular,
-one-second raw replay windows and duplicate suppression do not establish
-cross-window arc stitching.
+gain. In particular, one-second raw replay windows and duplicate suppression
+do not by themselves prove that fragments of one physical meteor are counted
+only once. Longer recovered durations are not an adoption requirement; more
+genuine weak short arcs are welcome.
 
 Before adoption, run both configurations on exactly the same held-out real
 voltage intervals and record their source revisions, binary checksums,
@@ -545,9 +546,11 @@ The comparison must report:
 - Independently reviewed genuine recoveries, false positives and missed
   established meteors per equal observing exposure. Extra record IDs alone are
   not a success metric.
-- Recovered pulse coverage, recovered duration and endpoint loss for each
-  reference arc; fragments and duplicate records per physical meteor; false
-  merges of crossings. Count one long arc once even if several windows see it.
+- Fragments and duplicate counts per physical meteor, including one arc seen
+  across several windows or both strong/weak branches. Count that meteor once.
+  Also measure false merges of genuinely separate nearby/crossing meteors.
+  Keep weak short meteors; do not demand longer durations or reject them merely
+  for being shorter than the established detections.
 - Quality of phase/motion fits and downstream cut/fit availability, not merely
   successful writes to the detection channel.
 - Wall time versus observed time, CPU/memory/I/O, worst-case lag, checkpoint
@@ -560,8 +563,10 @@ failed interval just to make the progress clock look current.
 
 Only a reviewed real-data improvement without unacceptable regressions,
 followed by a sustained resource-bounded shadow trial, supports a production
-decision. Long-arc improvement must be demonstrated end-to-end across window
-boundaries, not inferred from a short synthetic component test. Retain the
+decision. Correct encounter identity must be demonstrated across window
+boundaries, not inferred from a short synthetic component test. Extending arc
+duration or stitching every fragment into one stored track is not required,
+provided multiple fragments do not inflate physical-meteor counts. Retain the
 established path as a reversible rollback and do not reset live checkpoints to
 hide backlog or restart acquisition as part of detector adoption.
 

@@ -1,5 +1,5 @@
 use pansy_meteor_consensus::{
-    publication::{legacy_model, matches_existing},
+    publication::{duplicates_existing_track, legacy_model, matches_existing},
     Point, Track,
 };
 #[test]
@@ -40,4 +40,48 @@ fn adjacent_weak_segment_is_not_counted_as_a_new_encounter() {
     assert!(!matches_existing(t + 100_000, 105., -20_000., &old));
     assert!(!matches_existing(t + 100_000, 98., 20_000., &old));
     assert!(!matches_existing(t + 1_000_000, 80., -20_000., &old));
+}
+
+fn encounter(start: u64, count: u64, range: f64, velocity: f64) -> Vec<(u64, f64, f64)> {
+    (0..count)
+        .map(|i| {
+            (
+                start + i * 8000,
+                range + velocity / 1000. * i as f64 * 0.008,
+                velocity,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn same_arc_across_ten_second_boundary_is_not_a_second_meteor() {
+    let boundary = 1_796_603_000_000_000;
+    let strong = encounter(boundary - 160_000, 20, 100., -20_000.);
+    let weak_tail = encounter(boundary, 16, 96.8, -20_000.);
+    assert!(duplicates_existing_track(&weak_tail, &strong));
+}
+
+#[test]
+fn overlapping_strong_and_weak_windows_are_one_encounter() {
+    let t = 1_796_603_000_000_000;
+    let strong = encounter(t, 50, 100., -20_000.);
+    let weak = encounter(t + 80_000, 16, 98.4, -20_000.);
+    assert!(duplicates_existing_track(&weak, &strong));
+}
+
+#[test]
+fn separate_short_weak_arc_is_not_discarded_for_short_duration() {
+    let t = 1_796_603_000_000_000;
+    let existing = encounter(t, 50, 100., -20_000.);
+    let separate = encounter(t + 80_000, 16, 110., -20_000.);
+    assert!(!duplicates_existing_track(&separate, &existing));
+}
+
+#[test]
+fn distinct_crossing_velocities_are_not_merged() {
+    let t = 1_796_603_000_000_000;
+    let existing = encounter(t, 50, 100., -20_000.);
+    let crossing = encounter(t + 80_000, 16, 98.4, 20_000.);
+    assert!(!duplicates_existing_track(&crossing, &existing));
 }

@@ -63,17 +63,14 @@ fn main() -> Result<()> {
         if t.is_empty() || t[0] < start.saturating_sub(1_000_000) || t[0] >= end {
             continue;
         }
-        let hits = (0..t.len())
-            .filter(|&i| {
-                pansy_meteor_consensus::publication::matches_existing(
-                    t[i],
-                    r[i] as f64,
-                    v[i] as f64,
-                    &seen,
-                )
-            })
-            .count();
-        if hits >= 4 && hits * 3 >= t.len() {
+        ensure!(t.len() == r.len() && t.len() == v.len(), "proposal shapes");
+        let proposal: Vec<_> = t
+            .iter()
+            .zip(&r)
+            .zip(&v)
+            .map(|((&t, &r), &v)| (t, r as f64, v as f64))
+            .collect();
+        if pansy_meteor_consensus::publication::duplicates_existing_track(&proposal, &seen) {
             duplicate += 1;
             continue;
         }
