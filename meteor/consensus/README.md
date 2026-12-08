@@ -516,6 +516,55 @@ The installer verifies binary checksums and requires recovered detections and
 voltage cuts in the validation summary. `disable` restores the established
 strong-only path. Acquisition services are not restarted.
 
+### Adoption status and required comparison (2026-12-08)
+
+The supplemental production switch was disabled on 2026-12-08 after the
+calibration/replay failure described above. The established detector remains
+the live writer; the supplemental detector must stay in isolated replay/shadow
+outputs until a stronger comparison is reviewed. Fixing a replay error is not
+itself permission or evidence to enable the supplement.
+
+A read-only audit of 2026-12-07 09:00–16:07:10 UTC found 1,150 established
+detection records and 131 supplemental records, with voltage cuts for all 131.
+The additional records span 0.12–0.824 seconds (median 0.168 seconds). This is
+an 11.4% record-count increase, not an independently measured true-meteor recall
+gain. It does not demonstrate long continuous arc recovery. In particular,
+one-second raw replay windows and duplicate suppression do not establish
+cross-window arc stitching.
+
+Before adoption, run both configurations on exactly the same held-out real
+voltage intervals and record their source revisions, binary checksums,
+calibration, raw sample intervals and exposure. Include weak heads, strong
+heads, continuous multi-second arcs crossing replay/grouping/beam boundaries,
+near-transverse tracks, crowded PMSE, stationary layers, transmitter-off
+intervals, missing samples and phase jumps. Choose the holdout intervals before
+tuning and retain rejected proposals as well as accepted records for review.
+
+The comparison must report:
+
+- Independently reviewed genuine recoveries, false positives and missed
+  established meteors per equal observing exposure. Extra record IDs alone are
+  not a success metric.
+- Recovered pulse coverage, recovered duration and endpoint loss for each
+  reference arc; fragments and duplicate records per physical meteor; false
+  merges of crossings. Count one long arc once even if several windows see it.
+- Quality of phase/motion fits and downstream cut/fit availability, not merely
+  successful writes to the detection channel.
+- Wall time versus observed time, CPU/memory/I/O, worst-case lag, checkpoint
+  progress, retry behavior and numerical agreement with the established MF.
+
+Replay the exact calibration-stall input and test interrupted/retried windows,
+quiet data, corrupt inputs and unavailable storage. Numerical/scientific
+validation failures must remain explicit; never inflate tolerances or skip a
+failed interval just to make the progress clock look current.
+
+Only a reviewed real-data improvement without unacceptable regressions,
+followed by a sustained resource-bounded shadow trial, supports a production
+decision. Long-arc improvement must be demonstrated end-to-end across window
+boundaries, not inferred from a short synthetic component test. Retain the
+established path as a reversible rollback and do not reset live checkpoints to
+hide backlog or restart acquisition as part of detector adoption.
+
 `raw_rti` reconstructs all range profiles for one pulse per beam in each 32 ms
 batch, independently of track selection. `overlay_rti` adds the existing and
 newly published tracks, and `detection-rti-plot` renders the comparison. Gray
