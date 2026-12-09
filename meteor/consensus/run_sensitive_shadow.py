@@ -71,7 +71,9 @@ def run(args):
         except BlockingIOError:
             print('Shadow runner already active; skipping', flush=True)
             return
-        key = int(StrictDigitalMetadataReader(args.mf).get_bounds()[1])
+        with open('/tmp/pansy_mf_metadata.lock','a') as mf_lock:
+            fcntl.flock(mf_lock,fcntl.LOCK_SH)
+            key = int(StrictDigitalMetadataReader(args.mf).get_bounds()[1])
         state = root/'state.h5'
         count = 0
         if state.exists():

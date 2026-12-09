@@ -55,6 +55,12 @@ def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_roo
             # quiet intervals and missing legacy mode-index entries.
             windows=list(range(start-800_000,end,800_000))
         for count, window in enumerate(windows):
+            if exhaustive and (audit/f'sensitive-{start}-{count}-published.h5').exists():
+                required=[audit/f'sensitive-{start}-{count}-{suffix}.h5' for suffix in ('candidates','selection')]
+                if not all(path.exists() for path in required):
+                    raise RuntimeError('completed validation marker has missing evidence')
+                print(f'AUDIT_RESUME_COMPLETE start={start} frame={count}',flush=True)
+                continue
             raw = work/f'raw-{count}.h5'
             candidates = work/f'candidates-{count}.h5'
             selected = work/f'selected-{count}.h5'

@@ -30,24 +30,33 @@ def main():
     p.add_argument('--unseen-trigger', action='store_true', help='isolated comparison: replay moving proposals absent from existing detections regardless of brightness')
     p.add_argument('--short-arc-trial', action='store_true', help='isolated stricter range/phase checks for short strong-seed radial proposals')
     p.add_argument('--radial-v3',action='store_true',help='isolated radial short-arc profile with persistent phase-aware encounter identity')
+    p.add_argument('--resume',action='store_true',help='resume the same fixed input with identical native binaries and calibration')
     a = p.parse_args()
     if a.exhaustive and a.unseen_trigger:
         p.error('choose exhaustive or unseen triggering')
     if a.start % 10 or not 0 < a.seconds <= 300 or a.seconds % 10:
         p.error('use ten-second aligned windows, at most five minutes')
     root = a.output.resolve()
-    if root.exists() or root == Path('/media/analysis/metadata') or Path('/media/analysis/metadata') in root.parents:
+    if (root.exists() and not a.resume) or root == Path('/media/analysis/metadata') or Path('/media/analysis/metadata') in root.parents:
         p.error('output must be a new validation directory outside production metadata')
-    root.mkdir(parents=True)
+    if a.resume and not (root/'comparison_manifest.h5').exists():p.error('resume requires an existing frozen comparison manifest')
+    root.mkdir(parents=True,exist_ok=a.resume)
     start, end = a.start*1_000_000, (a.start+a.seconds)*1_000_000
     os.environ['PANSY_SENSITIVE_SOURCE_ROOT'] = str(ROOT)
     binary_root = Path(os.environ.get('PANSY_SENSITIVE_BIN_DIR', ROOT/'replay-bin'))
     calibration = root/'calibration'
-    calibration.mkdir()
+    calibration.mkdir(exist_ok=a.resume)
     calibration_files = [ROOT/'data/mesocal.h5', *[ROOT/f'data/phases{i}.h5' for i in range(5)]]
-    for file in calibration_files:
-        shutil.copyfile(file, calibration/file.name)
-    with h5py.File(root/'comparison_manifest.h5', 'x') as h:
+    if a.resume:
+        with h5py.File(root/'comparison_manifest.h5') as h:
+            assert int(h.attrs['start_sample'])==start and int(h.attrs['end_sample_exclusive'])==end,'resume interval changed'
+            assert bool(h.attrs['radial_v3'])==a.radial_v3 and bool(h.attrs['exhaustive_replay'])==a.exhaustive,'resume profile changed'
+            assert h.attrs['binary_checksums']==(binary_root/'DETECTION_SHA256SUMS').read_text(),'resume native binaries changed'
+            assert h.attrs['calibration_checksums']==subprocess.check_output(['sha256sum',*map(str,calibration_files)],text=True),'resume calibration changed'
+    else:
+        for file in calibration_files:shutil.copyfile(file, calibration/file.name)
+    with h5py.File(root/'comparison_manifest.h5', 'a' if a.resume else 'x') as h:
+        if a.resume:h.attrs['resumed_io_source_git_commit']=subprocess.check_output(['git','-C',str(ROOT),'rev-parse','HEAD'],text=True).strip()
         h.attrs['start_sample'] = start
         h.attrs['end_sample_exclusive'] = end
         h.attrs['exhaustive_replay'] = a.exhaustive
@@ -61,7 +70,7 @@ def main():
         h.attrs['binary_checksums'] = (binary_root/'DETECTION_SHA256SUMS').read_text()
         h.attrs['calibration_checksums'] = subprocess.check_output(['sha256sum', *map(str, calibration_files)], text=True)
     detections, cuts = root/'detections', root/'cut'
-    detections.mkdir()
+    detections.mkdir(exist_ok=a.resume)
     writer = digital_rf.DigitalMetadataWriter(str(detections), 3600, 600, 1_000_000, 1, 'det')
     fields = ('tx_idx', 'xhat', 'range', 'doppler', 'snr', 'beam')
     source = StrictDigitalMetadataReader(pc.detections_metadata_dir)

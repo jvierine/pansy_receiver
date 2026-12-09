@@ -24,8 +24,12 @@ def main():
     if not 0 < a.seconds <= 1.:
         p.error('bounded replay accepts at most one second')
     md = StrictDigitalMetadataReader(a.mf)
-    bounds = md.get_bounds()
-    start = a.start if a.start is not None else int(bounds[1])-int((a.seconds+3.)*1e6)
+    if a.start is None:
+        with open('/tmp/pansy_mf_metadata.lock','a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_SH)
+            start=int(md.get_bounds()[1])-int((a.seconds+3.)*1e6)
+    else:
+        start=a.start
     end = start+int(a.seconds*1e6)
     fields = ['tx_idxs','max_range','max_dopvel','max_snr','beam_pos_idx']
     with open('/tmp/pansy_mf_metadata.lock', 'a') as lock:
