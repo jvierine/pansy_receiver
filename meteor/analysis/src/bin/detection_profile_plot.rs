@@ -41,6 +41,32 @@ fn main() -> Result<()> {
         Normalization::Linear,
         ColorMap::new(vec![[1., 1., 1.], [0., 0., 0.]])?,
     )?);
+    let gap_scale = f.scale(Scale::new(
+        [0., 1.],
+        Normalization::Linear,
+        ColorMap::new(vec![[0.80, 0.88, 0.95], [0.80, 0.88, 0.95]])?,
+    )?);
+    // A profile belongs to one 1.6 ms IPP. Do not stretch its final row
+    // across an absent batch, as an irregular-time pcolormesh otherwise does.
+    let gaps: Vec<_> = t
+        .windows(2)
+        .filter(|p| p[1] > p[0] + 1600)
+        .map(|p| {
+            [
+                ((p[0] + 1600 - epoch) as f64) / 1e6,
+                ((p[1] - epoch) as f64) / 1e6,
+            ]
+        })
+        .collect();
+    let missing_us: u64 = t.windows(2).map(|p| p[1] - p[0] - 1600).sum();
+    println!(
+        "PULSE_COVERAGE pulses={} sampled_ms={:.3} span_ms={:.3} gaps={} unrepresented_ms={:.3}",
+        t.len(),
+        t.len() as f64 * 1.6,
+        (t[t.len() - 1] + 1600 - t[0]) as f64 / 1000.,
+        gaps.len(),
+        missing_us as f64 / 1000.
+    );
     let x: Vec<_> = t
         .iter()
         .map(|&v| (v - epoch) as f64 / 1e6)
@@ -56,7 +82,7 @@ fn main() -> Result<()> {
         (
             0,
             "original_peak_power_over_median_db",
-            "Original voltage: before selection",
+            "Available meteor-mode profiles: before selection",
         ),
         (1, "residual_peak_power_over_median_db", selected_title),
     ] {
@@ -87,22 +113,39 @@ fn main() -> Result<()> {
             scale,
         )?));
         if row == 1 {
-            let xy: Vec<_> = st
-                .iter()
-                .zip(&sr)
-                .zip(&sl)
-                .filter(|(_, l)| **l >= 0)
-                .map(|((&t, &r), _)| [(t - epoch) as f64 / 1e6, r as f64])
-                .collect();
+            let mut tracks = std::collections::BTreeMap::<i32, Vec<[f64; 2]>>::new();
+            for ((&t, &r), &id) in st.iter().zip(&sr).zip(&sl) {
+                if id >= 0 {
+                    tracks
+                        .entry(id)
+                        .or_default()
+                        .push([(t - epoch) as f64 / 1e6, r as f64]);
+                }
+            }
             let axes = p.axes.as_ref().unwrap();
             let offset = (axes.xlim[1] - axes.xlim[0]) / p.rect.width * 0.6;
-            let mut line = Line::new(
-                xy.into_iter().map(|[t, r]| [t - offset, r]).collect(),
-                "#d92619",
-            );
-            line.width_pt = 0.25;
-            line.opacity = 0.65;
-            p.push(Layer::Line(line));
+            for xy in tracks.into_values() {
+                let mut line = Line::new(
+                    xy.into_iter().map(|[t, r]| [t - offset, r]).collect(),
+                    "#d92619",
+                );
+                line.width_pt = 0.25;
+                line.opacity = 0.65;
+                p.push(Layer::Line(line));
+            }
+        }
+        // Mask after the tracks as well: no interpolated trace should imply
+        // that a selected pulse was measured inside an unrepresented interval.
+        if !gaps.is_empty() {
+            p.push(Layer::PolygonMesh(PolygonMesh::new(
+                gaps.iter()
+                    .map(|&[lo, hi]| {
+                        vec![[lo, ylim[0]], [hi, ylim[0]], [hi, ylim[1]], [lo, ylim[1]]]
+                    })
+                    .collect(),
+                vec![0.; gaps.len()],
+                gap_scale,
+            )?));
         }
         f.labels
             .push(Label::new(title, 100., 12. + row as f64 * 48.));
@@ -116,7 +159,7 @@ fn main() -> Result<()> {
     ));
     f.labels.push(Label::new(
         format!(
-            "{}; no injected signal; all seven receive modules",
+            "{}; five beams interleaved; blue: no replayed pulse",
             date.format("%Y-%m-%d")
         ),
         100.,

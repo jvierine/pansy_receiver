@@ -614,3 +614,16 @@ peak including isolated cutting. These are development results on the tuning
 interval, not a measured recall gain or authorization for adoption. The two
 other newly retained short candidates at 00:32:43.443 and 00:32:49.008 UTC
 and existing angular candidates especially need false-positive review.
+
+Pulse-coverage correction: the exporter is conditional on existing MF batches;
+"exhaustive" bypasses trigger/selection gates but does not independently search
+the continuous raw stream for missing mode-index entries. Its exposure is the
+represented indexed-pulse exposure, not total raw recording exposure. In the
+00:32:00.833597–00:32:01.793597 example, 400 pulses represent 640 ms out of
+a 960 ms span; ten 32 ms intervals have no replayed profile. Read-only checks
+confirm continuous raw receiver and TX-reference samples over
+00:32:01.5–00:32:01.8, including the plotted event. Missing indexed batches are
+not evidence of raw recording loss. The profile plot now masks these intervals
+in blue instead of stretching the preceding profile across them, and masks
+track interpolation there too. Unindexed raw pulses need independent mode/code
+identification before claiming a complete raw-stream recall audit.
