@@ -19,6 +19,7 @@ def main():
     p.add_argument('--start', type=int)
     p.add_argument('--seconds', type=float, default=1.)
     p.add_argument('--native-index',type=Path,help='independently recognized raw TX cycle index for coverage validation')
+    p.add_argument('--independent-mode',action='store_true',help='identify and verify raw TX cycles with Rust independently of saved MF entries')
     a = p.parse_args()
     if not 0 < a.seconds <= 1.:
         p.error('bounded replay accepts at most one second')
@@ -31,9 +32,16 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_SH)
         records = md.read(start, end-32000, fields)
     known=set(records)
-    if a.native_index:
+    reader = digital_rf.DigitalRFReader(a.raw)
+    keys=[]
+    if a.native_index and a.independent_mode:p.error('choose a frozen native index or an independent scan')
+    if a.independent_mode:
+        from meteor_mode import starts
+        keys=starts(reader,start,end)
+    elif a.native_index:
         with h5py.File(a.native_index) as index:
             keys=index['native_start_sample'][:]
+    if a.native_index or a.independent_mode:
         for key in keys:
             key=int(key)
             if not start<=key<=end-32000 or any(abs(key-int(k))<=3 for k in records):continue
@@ -43,13 +51,14 @@ def main():
         raise SystemExit(75)
     if len(records) > 32:
         raise RuntimeError('too many batches for one-second replay')
-    reader = digital_rf.DigitalRFReader(a.raw)
     n = len(records)*20
     with h5py.File(a.output, 'x') as out:
         out.attrs['offline_only'] = 1
         out.attrs['source_raw'] = str(a.raw)
         out.attrs['source_mf'] = str(a.mf)
         if a.native_index:out.attrs['source_mode_index']=str(a.native_index)
+        out.attrs['independent_full_code_mode_scan']=a.independent_mode
+        if a.independent_mode:out['independent_mode_cycle_idx']=keys
         out.create_dataset('saved_peak_valid',data=[int(key in known) for key in sorted(records) for _ in range(20)],dtype='u1')
         rx = out.create_dataset('rx_iq', (n,7,1600,2), dtype='f4')
         tx = out.create_dataset('tx_iq', (n,132,2), dtype='f4')

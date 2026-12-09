@@ -105,7 +105,8 @@ def run(args):
                 if not final_candidates.exists():
                     if not raw.exists():
                         status = execute([sys.executable, ROOT/'meteor/consensus/export_raw_replay.py', raw,
-                                          '--raw', args.raw, '--mf', args.mf, '--start', str(key-4_000_000)])
+                                          '--raw', args.raw, '--mf', args.mf, '--start', str(key-4_000_000),
+                                          *(['--independent-mode'] if getattr(args,'independent_mode',False) else [])])
                         if status == 75:
                             return
                     command = [raw_binary, raw, candidate_temp]
@@ -140,6 +141,7 @@ def main():
     p.add_argument('--controls-every', type=int, default=5)
     p.add_argument('--radial-short', action='store_true')
     p.add_argument('--diagnostics', action='store_true')
+    p.add_argument('--independent-mode',action='store_true')
     args = p.parse_args()
     if args.controls_every < 0:
         p.error('controls-every must be nonnegative')
