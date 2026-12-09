@@ -9,6 +9,12 @@ import h5py
 
 def publish(root, output, destination):
     files=sorted(root.glob('20??????/frame-*.json'),key=lambda p:int(p.stem[6:]),reverse=True)[:30]
+    event_name=None
+    if (root/'event-state.h5').exists():
+        with h5py.File(root/'event-state.h5') as h:
+            event_name=f'frame-{int(h["last_record_key"][()])}.json'
+        event_files=list(root.glob(f'20??????/{event_name}'))
+        if event_files:files=event_files+[file for file in files if file.name!=event_name]
     if not files:
         print('Waiting for completed native diagnostic packets',flush=True)
         return
@@ -25,7 +31,7 @@ def publish(root, output, destination):
             subprocess.run([str(binary),str(file.parent/f'sensitive-{key}-candidates.h5'),str(file.parent/f'sensitive-{key}-selection.h5'),str(file),'--metadata','/media/analysis/metadata'],check=True,timeout=30)
             with file.open() as source:packet=json.load(source)
         if packet['controls_included']:raise ValueError('injected control cannot be a science diagnostic')
-        frames.append(dict(file=file.name,epoch_unix_s=packet['epoch_unix_s']))
+        frames.append(dict(file=file.name,epoch_unix_s=packet['epoch_unix_s'],recovered_event=file.name==event_name))
     previous=output/'published-state.json'
     done=json.loads(previous.read_text()) if previous.exists() else {}
     if isinstance(done,list):done={name:0 for name in done}

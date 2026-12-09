@@ -155,13 +155,21 @@ async function refreshDetectionDiagnostics(){
   const frames=detectionIndex.frames||[];
   if(!frames.length)throw Error('No completed diagnostic samples have arrived');
   if(!frames.some(f=>f.file===detectionSelected))detectionSelected=frames[0].file;
-  $('detectionFrame').replaceChildren(...frames.map(f=>{const o=document.createElement('option');o.value=f.file;o.textContent=utc(f.epoch_unix_s);o.selected=f.file===detectionSelected;return o;}));
+  $('detectionFrame').replaceChildren(...frames.map(f=>{const o=document.createElement('option');o.value=f.file;o.textContent=utc(f.epoch_unix_s)+(f.recovered_event?' · recovered event':'');o.selected=f.file===detectionSelected;return o;}));
   await loadDetectionFrame();
  }catch(error){message('detectionStatus',`Detection diagnostics delayed: ${error.message}`);}
 }
 async function loadDetectionFrame(){
  if(!/^frame-[0-9]+\.json$/.test(detectionSelected))throw Error('Invalid diagnostic frame');
+ const previous=detectionPacket?.epoch_unix_s;
  detectionPacket=await json('detection/'+detectionSelected);
+ if(detectionPacket.epoch_unix_s!==previous){
+  const head=detectionPacket.proposals.find(p=>p.published_match===true&&p.decision===3);
+  if(head?.points.length){
+   const counts=[0,0,0,0,0];for(const p of head.points)counts[p[2]]++;
+   $('detectionBeam').value=String(counts.indexOf(Math.max(...counts)));
+  }
+ }
  await drawDetectionFrame();
 }
 async function drawDetectionFrame(){
