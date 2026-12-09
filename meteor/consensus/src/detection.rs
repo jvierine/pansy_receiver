@@ -174,6 +174,21 @@ pub fn select(
         p.len() == beams.len() && beams.iter().all(|b| *b < 5),
         "beam/candidate shape"
     );
+    select_with_short_arcs(p, s, beams, positions, false)
+}
+
+/// Isolated short-arc comparison. The established profile remains the default.
+pub fn select_with_short_arcs(
+    p: &[Point],
+    s: &[[f32; 14]],
+    beams: &[u8],
+    positions: &[[f64; 3]; 7],
+    allow_short_radial: bool,
+) -> Result<Vec<Candidate>> {
+    ensure!(
+        p.len() == beams.len() && beams.iter().all(|b| *b < 5),
+        "beam/candidate shape"
+    );
     let proposals = phase::split_phase_proposals(p, s, 0.65, 0.05)?;
     let tracks = consolidate(p, s, proposals);
     let mut result = vec![];
@@ -191,7 +206,19 @@ pub fn select(
             && e.tested_points >= 3;
         let (moving_range, stationary_range) = range_prediction(p, &t.members);
         let radial_evidence = moving_range <= 0.75 && moving_range + 0.15 < stationary_range;
-        let decision = if !enough {
+        let strong_seeds = t.members.iter().filter(|&&i| p[i].snr_linear >= 7.).count();
+        let short_radial = allow_short_radial
+            && t.members.len() >= 6
+            && times[times.len() - 1] - times[0] >= 60_000
+            && e.tested_points >= 2
+            && strong_seeds >= 4
+            && (10. ..=100.).contains(&radial.abs())
+            && moving_range <= 0.3
+            && moving_range + 0.3 < stationary_range
+            && e.stationary_prediction.max(e.moving_prediction) >= 0.75;
+        let decision = if !enough && short_radial {
+            Decision::RadialHead
+        } else if !enough {
             Decision::Unresolved
         } else if radial.abs() >= 10.
             && radial_evidence

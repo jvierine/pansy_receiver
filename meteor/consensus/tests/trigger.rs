@@ -47,3 +47,53 @@ fn completeness_audit_does_not_inherit_live_trigger_blind_spots() {
         .iter()
         .any(|&start| (start..start + 1_000_000).contains(&point.sample_idx))));
 }
+
+#[test]
+fn bright_moving_track_can_be_missed_by_the_established_selection() {
+    let mut p = points(false);
+    for point in &mut p {
+        point.snr_linear = 20.;
+    }
+    assert!(replay_windows(&p).unwrap().is_empty());
+    assert_eq!(
+        pansy_meteor_consensus::trigger::unseen_replay_windows(&p, &[])
+            .unwrap()
+            .len(),
+        1
+    );
+    let old: Vec<_> = p
+        .iter()
+        .map(|p| (p.sample_idx, p.range_km, p.radial_velocity_km_s * 1000.))
+        .collect();
+    assert!(
+        pansy_meteor_consensus::trigger::unseen_replay_windows(&p, &old)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn slower_radial_motion_is_not_the_same_as_a_slow_meteor() {
+    let mut p = points(false);
+    let epoch = p[0].sample_idx;
+    for point in &mut p {
+        let dt = (point.sample_idx - epoch) as f64 / 1e6;
+        point.range_km = 100. - 8. * dt;
+        point.radial_velocity_km_s = -8.;
+    }
+    assert!(replay_windows(&p).unwrap().is_empty());
+    assert_eq!(
+        pansy_meteor_consensus::trigger::unseen_replay_windows(&p, &[])
+            .unwrap()
+            .len(),
+        1
+    );
+    for point in &mut p {
+        point.range_km = 100.;
+    }
+    assert!(
+        pansy_meteor_consensus::trigger::unseen_replay_windows(&p, &[])
+            .unwrap()
+            .is_empty()
+    );
+}

@@ -576,3 +576,29 @@ newly published tracks, and `detection-rti-plot` renders the comparison. Gray
 means no valid sampled raw pulse; white means power below the displayed lower
 limit. Unmarked signal is not automatically a missed meteor. Scientific arrays
 and provenance are stored in HDF5; figures contain only scientific labels.
+
+### Short-arc investigation (2026-12-09; isolated trial)
+
+An exhaustive replay of 00:30–00:35 UTC on 2026-12-07 covered 72.600 seconds
+of acquired mesomode pulses in 127 overlapping replay frames. This is a tuning
+interval, not a held-out validation sample. The v2 selector rejected promising
+7-, 9- and 8-pulse moving proposals at 00:32:01.605, 00:32:36.942 and
+00:32:41.637 UTC because of its global 12-point / 0.12-second requirement.
+The first proposal also has only three/four pulses per beam, below the default
+five-pulse cutter threshold. Their identity as genuine meteors and overall
+false-positive changes still require review; component counts are not recall.
+
+`select_sensitive --short-arc-trial` tests a separate short radial path with at
+least six points, 0.06 seconds, four strong seeds, two held-out phase points,
+10–100 km/s radial motion, held-out range error at most 0.3 km and at least
+0.3 km improvement over stationary range, and phase prediction at least 0.75.
+`validate_sensitive_pipeline.py --short-arc-trial` also preserves voltage for
+supported beams with two pulses. Neither option changes production defaults.
+`reselect_cached.py CACHE NEW_OUTPUT` applies this trial to exactly the same
+cached candidate frames and then runs isolated cutting, without recomputing DSP.
+
+`weak_trigger --unseen-metadata ROOT` is another optional comparison: it checks
+whether the established stream actually contains a moving proposal rather than
+assuming bright proposals are already covered. It lowers the radial trigger
+gate to 3 km/s but still requires resolved range motion, so it does not establish
+coverage of transverse meteors. Use `--exhaustive` when auditing trigger misses.

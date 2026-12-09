@@ -21,7 +21,7 @@ def execute(arguments):
     subprocess.run(["nice", "-n", "10", *[str(a) for a in arguments]], check=True, timeout=180)
 
 
-def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_root, *, exhaustive=False):
+def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_root, *, exhaustive=False, unseen_trigger=False, short_arc_trial=False):
     source = Path(os.environ.get('PANSY_SENSITIVE_SOURCE_ROOT', ROOT))
     binaries = Path(os.environ.get('PANSY_SENSITIVE_BIN_DIR', source/'replay-bin'))
     audit = Path(os.environ.get('PANSY_SENSITIVE_AUDIT_ROOT', '/media/analysis/sensitive_detection'))
@@ -34,7 +34,7 @@ def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_roo
             for name, values in [('sample_idx', samples), ('range_km', ranges),
                                  ('doppler_m_s', dopplers), ('snr_linear', snr)]:
                 h.create_dataset(name, data=values)
-        execute([binaries/'weak_trigger-x86_64', work/'observations.h5', work/'triggers.h5', *(['--exhaustive'] if exhaustive else [])])
+        execute([binaries/'weak_trigger-x86_64', work/'observations.h5', work/'triggers.h5', *(['--exhaustive'] if exhaustive else []), *(['--unseen-metadata', str(detection_root)] if unseen_trigger else [])])
         with h5py.File(work/'triggers.h5') as h:
             windows = list(h['replay_start_sample_idx'][:])
         for count, window in enumerate(windows):
@@ -49,7 +49,7 @@ def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_roo
                 continue
             result.check_returncode()
             execute([binaries/'raw_sensitive-x86_64', raw, candidates])
-            execute([binaries/'select_sensitive-x86_64', candidates, selected])
+            execute([binaries/'select_sensitive-x86_64', candidates, selected, *(['--short-arc-trial'] if short_arc_trial else [])])
             execute([binaries/'merge_sensitive-x86_64', selected, detection_root, start, end, merged])
             with h5py.File(merged) as h:
                 for name in h:

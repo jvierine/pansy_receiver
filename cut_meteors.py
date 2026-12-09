@@ -146,7 +146,7 @@ def cut_raw_voltage(i0,i1,rmodel,n_pad=100000,beams=[0],rx_ch=["ch000","ch001","
 
 
 
-def cut_block(checkpoint=None, grouping_checkpoint=None):
+def cut_block(checkpoint=None, grouping_checkpoint=None, *, short_arc_trial=False):
 
     os.makedirs(pc.cut_metadata_dir,exist_ok=True)
 
@@ -249,7 +249,10 @@ def cut_block(checkpoint=None, grouping_checkpoint=None):
             # get model for range
             fit_r_std,fit_v_std,xhat,tmean,rmodel,vmodel=cmf.fit_obs(tx_idx,range_km,doppler_ms,return_model=True)
 
-            # which beams are included. we want at least 5 detections in each beam for it to count
+            # The isolated short-arc trial preserves voltage from supported
+            # beams even when a genuine short event has fewer than five pulses
+            # in each beam. Trajectory-fit quality thresholds are unchanged.
+            min_beam_points=2 if short_arc_trial else 5
             beamnum=n.array(n.mod(beam_idx,5),dtype=int)
             beam_count=n.zeros(5,dtype=int)
             beam_i0=n.zeros(5,dtype=int)
@@ -257,7 +260,7 @@ def cut_block(checkpoint=None, grouping_checkpoint=None):
             beams=[]
             for bi in range(5):
                 beam_count[bi]=len(n.where(beamnum==bi)[0])
-                if beam_count[bi] >= 5:
+                if beam_count[bi] >= min_beam_points:
                     beams.append(bi)
                     beam_i0[bi]=n.min(tx_idx[n.where(beamnum==bi)[0]])
                     beam_i1[bi]=n.max(tx_idx[n.where(beamnum==bi)[0]])

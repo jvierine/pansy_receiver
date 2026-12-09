@@ -3,6 +3,23 @@ use crate::{split, Config, Point};
 use anyhow::Result;
 use std::collections::BTreeSet;
 pub fn replay_windows(points: &[Point]) -> Result<Vec<u64>> {
+    replay_windows_inner(points, 10., true, &[])
+}
+
+/// Isolated comparison profile: decide whether the established stream actually
+/// covers a moving proposal instead of assuming that bright proposals are safe.
+/// A lower radial gate still requires resolved range motion; angular-only heads
+/// need a separate trigger and are not claimed covered by this profile.
+pub fn unseen_replay_windows(points: &[Point], existing: &[(u64, f64, f64)]) -> Result<Vec<u64>> {
+    replay_windows_inner(points, 3., false, existing)
+}
+
+fn replay_windows_inner(
+    points: &[Point],
+    min_radial: f64,
+    weak_only: bool,
+    existing: &[(u64, f64, f64)],
+) -> Result<Vec<u64>> {
     if points.is_empty() {
         return Ok(vec![]);
     }
@@ -26,7 +43,7 @@ pub fn replay_windows(points: &[Point]) -> Result<Vec<u64>> {
             .copied()
             .filter(|p| {
                 (begin..begin + 1_200_000).contains(&p.sample_idx)
-                    && p.radial_velocity_km_s.abs() >= 10.
+                    && p.radial_velocity_km_s.abs() >= min_radial
                     && p.radial_velocity_km_s.abs() <= 100.
                     && (60.0..140.0).contains(&p.range_km)
             })
@@ -37,7 +54,21 @@ pub fn replay_windows(points: &[Point]) -> Result<Vec<u64>> {
                 .iter()
                 .filter(|&&i| p[i].snr_linear < 7.)
                 .count();
-            if weak * 2 < track.members.len() {
+            if weak_only && weak * 2 < track.members.len() {
+                continue;
+            }
+            let proposal: Vec<_> = track
+                .members
+                .iter()
+                .map(|&i| {
+                    (
+                        p[i].sample_idx,
+                        p[i].range_km,
+                        p[i].radial_velocity_km_s * 1000.,
+                    )
+                })
+                .collect();
+            if crate::publication::duplicates_existing_track(&proposal, existing) {
                 continue;
             }
             // A raw replay is one second; center it on the trigger's measured support.

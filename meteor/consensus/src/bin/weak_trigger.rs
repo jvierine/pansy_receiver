@@ -30,6 +30,17 @@ fn main() -> Result<()> {
     let mut a: Vec<_> = std::env::args().skip(1).collect();
     let exhaustive = a.iter().any(|s| s == "--exhaustive");
     a.retain(|s| s != "--exhaustive");
+    let unseen_root = if let Some(i) = a.iter().position(|s| s == "--unseen-metadata") {
+        ensure!(i + 1 < a.len(), "--unseen-metadata needs a path");
+        a.remove(i);
+        Some(a.remove(i))
+    } else {
+        None
+    };
+    ensure!(
+        !(exhaustive && unseen_root.is_some()),
+        "choose exhaustive or unseen triggering"
+    );
     let begin = std::time::Instant::now();
     ensure!(
         a.len() == 2 || (a.len() == 5 && a[0] == "--mf"),
@@ -107,6 +118,25 @@ fn main() -> Result<()> {
     }
     let epochs = if exhaustive {
         pansy_meteor_consensus::trigger::exhaustive_windows(&p)
+    } else if let Some(root) = unseen_root {
+        let mut existing = vec![];
+        if let (Some(first), Some(last)) = (
+            p.iter().map(|p| p.sample_idx).min(),
+            p.iter().map(|p| p.sample_idx).max(),
+        ) {
+            let rows = Reader::open(root)?.read(
+                first.saturating_sub(2_000_000)..last + 2_000_000,
+                &["tx_idx", "range", "doppler"],
+            )?;
+            for row in rows.values() {
+                let t = indices(&row["tx_idx"].values)?;
+                let r = floats(&row["range"].values)?;
+                let v = floats(&row["doppler"].values)?;
+                ensure!(t.len() == r.len() && r.len() == v.len(), "existing shape");
+                existing.extend(t.into_iter().zip(r).zip(v).map(|((t, r), v)| (t, r, v)));
+            }
+        }
+        pansy_meteor_consensus::trigger::unseen_replay_windows(&p, &existing)?
     } else {
         pansy_meteor_consensus::trigger::replay_windows(&p)?
     };

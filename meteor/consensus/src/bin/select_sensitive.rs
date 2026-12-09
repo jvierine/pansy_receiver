@@ -7,7 +7,9 @@ use std::{
     time::Instant,
 };
 fn main() -> Result<()> {
-    let args: Vec<_> = std::env::args().skip(1).collect();
+    let mut args: Vec<_> = std::env::args().skip(1).collect();
+    let short_arc_trial = args.iter().any(|s| s == "--short-arc-trial");
+    args.retain(|s| s != "--short-arc-trial");
     ensure!(
         args.len() == 2 || args.len() == 4,
         "usage: select_sensitive INPUT.h5 OUTPUT.h5 [--index RAW_INDEX.h5]"
@@ -76,7 +78,8 @@ fn main() -> Result<()> {
         include_str!("../../../../cfg/connections.txt"),
         include_str!("../../../../cfg/antpos.csv"),
     )?;
-    let candidates = detection::select(&points, &phase, &beams, &pos)?;
+    let candidates =
+        detection::select_with_short_arcs(&points, &phase, &beams, &pos, short_arc_trial)?;
     let mut labels = vec![-1i32; n];
     let mut accepted = vec![-1i32; n];
     let mut decisions = vec![-1i32; n];
@@ -104,7 +107,11 @@ fn main() -> Result<()> {
         .with_data(args[0].as_bytes())
         .create("source_result_path")?;
     out.new_dataset_builder()
-        .with_data(b"pansy-sensitive-v2-beam-heldout")
+        .with_data(if short_arc_trial {
+            b"pansy-sensitive-v2-short-radial-trial".as_slice()
+        } else {
+            b"pansy-sensitive-v2-beam-heldout".as_slice()
+        })
         .create("algorithm")?;
     out.new_dataset_builder().with_data(b"0 unresolved;1 stationary-compatible;2 phase-inconsistent;3 radial-head-candidate;4 angular-head-candidate").create("decision_codes")?;
     for (k, c) in candidates.iter().enumerate() {
@@ -185,6 +192,20 @@ fn main() -> Result<()> {
         row.new_attr::<u64>()
             .create("points")?
             .write_scalar(&(c.track.members.len() as u64))?;
+        for (name, value) in [
+            ("tested_phase_points", c.evidence.tested_points as u64),
+            ("coherent_baselines", c.evidence.coherent_baselines as u64),
+            (
+                "strong_seed_points",
+                c.track
+                    .members
+                    .iter()
+                    .filter(|&&i| points[i].snr_linear >= 7.)
+                    .count() as u64,
+            ),
+        ] {
+            row.new_attr::<u64>().create(name)?.write_scalar(&value)?;
+        }
         for (name, value) in [
             ("speed_km_s", c.speed_km_s),
             ("moving_range_error_km", c.moving_range_error_km),

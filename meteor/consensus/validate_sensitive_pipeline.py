@@ -27,7 +27,11 @@ def main():
     p.add_argument('--seconds', type=int, default=300)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--exhaustive', action='store_true', help='offline raw replay of every acquired interval, bypassing the live trigger')
+    p.add_argument('--unseen-trigger', action='store_true', help='isolated comparison: replay moving proposals absent from existing detections regardless of brightness')
+    p.add_argument('--short-arc-trial', action='store_true', help='isolated stricter range/phase checks for short strong-seed radial proposals')
     a = p.parse_args()
+    if a.exhaustive and a.unseen_trigger:
+        p.error('choose exhaustive or unseen triggering')
     if a.start % 10 or not 0 < a.seconds <= 300 or a.seconds % 10:
         p.error('use ten-second aligned windows, at most five minutes')
     root = a.output.resolve()
@@ -46,6 +50,8 @@ def main():
         h.attrs['start_sample'] = start
         h.attrs['end_sample_exclusive'] = end
         h.attrs['exhaustive_replay'] = a.exhaustive
+        h.attrs['unseen_trigger'] = a.unseen_trigger
+        h.attrs['short_arc_trial'] = a.short_arc_trial
         h.attrs['raw_root'] = pc.raw_voltage_dir
         h.attrs['mf_root'] = pc.mf_metadata_dir
         h.attrs['baseline_metadata_root'] = pc.detections_metadata_dir
@@ -64,7 +70,7 @@ def main():
     os.environ['PANSY_SENSITIVE_AUDIT_ROOT'] = str(root/'evidence')
     for i0 in range(start, end, 10_000_000):
         _, t, r, v, s, _ = cluster_mf.read_mf_output(mf, i0-1_032_000, i0+10_000_000, snr_threshold=2)
-        supplement(t, r, v, s, i0, i0+10_000_000, writer, detections, exhaustive=a.exhaustive)
+        supplement(t, r, v, s, i0, i0+10_000_000, writer, detections, exhaustive=a.exhaustive, unseen_trigger=a.unseen_trigger, short_arc_trial=a.short_arc_trial)
     reader = StrictDigitalMetadataReader(str(detections))
     records = reader.read(start-1_000_000, end, fields)
     new_keys = sorted(set(records)-set(baseline))
@@ -72,6 +78,8 @@ def main():
         h['new_detection_keys'] = new_keys
         h.attrs['baseline_records'] = len(baseline)
         h.attrs['exhaustive_replay'] = a.exhaustive
+        h.attrs['unseen_trigger'] = a.unseen_trigger
+        h.attrs['short_arc_trial'] = a.short_arc_trial
     print(f'VALIDATION_DETECTIONS baseline={len(baseline)} new={len(new_keys)} keys={new_keys}', flush=True)
     if not new_keys:
         raise RuntimeError('no newly recovered tracks; improvement not established')
@@ -80,7 +88,7 @@ def main():
     write_progress(root/'grouping-progress.h5', end+2_000_000)
     # Match the completion lag used when the supplemental detector is enabled.
     os.environ['PANSY_SENSITIVE_DETECTION'] = '1'
-    cut_meteors.cut_block(checkpoint=root/'cut-progress.h5', grouping_checkpoint=root/'grouping-progress.h5')
+    cut_meteors.cut_block(checkpoint=root/'cut-progress.h5', grouping_checkpoint=root/'grouping-progress.h5', short_arc_trial=a.short_arc_trial)
     cut_reader = StrictDigitalMetadataReader(str(cuts))
     cut_records = cut_reader.read(start-1_000_000, end, 'c_tx_idx')
     recovered_cuts = [key for key in new_keys if key in cut_records]

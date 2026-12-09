@@ -146,3 +146,37 @@ fn strong_veto_requires_both_stationary_range_and_phase_evidence() {
             .unwrap()
     );
 }
+
+#[test]
+fn short_radial_trial_keeps_strong_coherent_short_heads_but_rejects_stationary_range() {
+    let epoch = 1_796_603_000_000_000;
+    let mut p: Vec<_> = (0..7)
+        .map(|i| Point {
+            sample_idx: epoch + i * 16000,
+            range_km: 100. - 25. * i as f64 * 0.016,
+            radial_velocity_km_s: -25.,
+            snr_linear: 12.,
+        })
+        .collect();
+    let s: Vec<[f32; 14]> = (0..7)
+        .map(|i| {
+            let mut row = [0.; 14];
+            for ch in 0..7 {
+                let angle = ch as f64 * 0.1 + i as f64 * 1.7;
+                row[ch * 2] = angle.cos() as f32;
+                row[ch * 2 + 1] = angle.sin() as f32;
+            }
+            row
+        })
+        .collect();
+    let b = vec![0; 7];
+    let established = detection::select(&p, &s, &b, &geometry()).unwrap();
+    assert!(established.iter().all(|c| !c.decision.accepted()));
+    let trial = detection::select_with_short_arcs(&p, &s, &b, &geometry(), true).unwrap();
+    assert!(trial.iter().any(|c| c.decision == Decision::RadialHead));
+    for point in &mut p {
+        point.range_km = 100.;
+    }
+    let stationary = detection::select_with_short_arcs(&p, &s, &b, &geometry(), true).unwrap();
+    assert!(stationary.iter().all(|c| !c.decision.accepted()));
+}

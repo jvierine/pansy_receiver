@@ -4,11 +4,27 @@ use rustplotlib::*;
 fn main() -> Result<()> {
     let a: Vec<_> = std::env::args().skip(1).collect();
     ensure!(
-        a.len() == 3,
-        "usage: detection_profile_plot PROFILE.h5 SELECTION.h5 OUTPUT.png"
+        a.len() == 3 || a.len() == 5,
+        "usage: detection_profile_plot PROFILE.h5 SELECTION.h5 OUTPUT.png [RANGE_MIN_KM RANGE_MAX_KM]"
     );
     let h = hdf5::File::open(&a[0])?;
     let sel = hdf5::File::open(&a[1])?;
+    let ylim = if a.len() == 5 {
+        [a[3].parse::<f64>()?, a[4].parse::<f64>()?]
+    } else {
+        [80., 100.]
+    };
+    ensure!(
+        ylim[0].is_finite() && ylim[1].is_finite() && ylim[1] > ylim[0],
+        "invalid range limits"
+    );
+    let algorithm = sel.dataset("algorithm")?.read_raw::<u8>()?;
+    let trial = String::from_utf8_lossy(&algorithm).contains("trial");
+    let selected_title = if trial {
+        "Short-arc trial: fine red trace beside selected echo"
+    } else {
+        "After stationary-echo subtraction; fine red trace beside retained head"
+    };
     let g = h.group("preselection_rti")?;
     let t = g.dataset("sample_idx")?.read_raw::<u64>()?;
     let range = g.dataset("range_km")?.read_raw::<f64>()?;
@@ -42,11 +58,7 @@ fn main() -> Result<()> {
             "original_peak_power_over_median_db",
             "Original voltage: before selection",
         ),
-        (
-            1,
-            "residual_peak_power_over_median_db",
-            "After stationary-echo subtraction; fine red trace beside retained head",
-        ),
+        (1, "residual_peak_power_over_median_db", selected_title),
     ] {
         let raw = g.dataset(name)?.read_raw::<f32>()?;
         let mut values = vec![0.; raw.len()];
@@ -60,12 +72,14 @@ fn main() -> Result<()> {
             rect,
             Axes::new(
                 [x[0], *x.last().unwrap()],
-                [80., 100.],
+                ylim,
                 if row == 1 { time_label.as_str() } else { "" },
                 "Slant range (km)",
             ),
         );
-        p.axes.as_mut().unwrap().yticks = vec![80., 85., 90., 95., 100.];
+        p.axes.as_mut().unwrap().yticks = (0..=4)
+            .map(|i| ylim[0] + (ylim[1] - ylim[0]) * i as f64 / 4.)
+            .collect();
         p.push(Layer::Pcolormesh(Field::new(
             x.clone(),
             y.clone(),
