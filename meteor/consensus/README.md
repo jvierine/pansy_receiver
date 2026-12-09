@@ -591,7 +591,7 @@ false-positive changes still require review; component counts are not recall.
 `select_sensitive --short-arc-trial` tests a separate short radial path with at
 least six points, 0.06 seconds, four strong seeds, two held-out phase points,
 10–100 km/s radial motion, held-out range error at most 0.3 km and at least
-0.3 km improvement over stationary range, and phase prediction at least 0.75.
+0.3 km improvement over stationary range, and phase prediction at least 0.70.
 `validate_sensitive_pipeline.py --short-arc-trial` also preserves voltage for
 supported beams with two pulses. Neither option changes production defaults.
 `reselect_cached.py CACHE NEW_OUTPUT` applies this trial to exactly the same
@@ -627,3 +627,21 @@ not evidence of raw recording loss. The profile plot now masks these intervals
 in blue instead of stretching the preceding profile across them, and masks
 track interpolation there too. Unindexed raw pulses need independent mode/code
 identification before claiming a complete raw-stream recall audit.
+
+The independent native scanner subsequently found 62 full-code-verified cycles
+in the frozen two-second TX interval, preserving all 42 indexed cycles and
+recovering 20 omitted cycles. It validates all twenty pulse codes, not merely
+the AA boundary. In the short-arc example, independently scanning TX increases
+the replay from 400 to 620 pulses. The nine-point head then has moving phase
+prediction 0.720 versus 0.234 for stationary phase; the older incomplete replay
+gave 0.799. The short-arc phase gate was retuned to 0.70 using this training
+case before the fixed 09:00–09:05 UTC held-out comparison was rerun. Range,
+seed, phase-test and stationary-range advantage requirements are unchanged.
+
+The v3.1 profile leaves angular-only proposals unresolved during adoption and
+keeps the established detector as the primary path. A phase-aware HDF5 encounter
+book extends support for suppressed fragments across windows, uses exact shared
+TX pulses to identify overlapping arcs, and retains distinct phase directions.
+Tests cover multi-second arcs, moving wrapped phases, five interleaved beams,
+restarts, real gaps and simultaneous distinct record keys. Metadata writes
+precede encounter-state commits, staged on the destination filesystem.

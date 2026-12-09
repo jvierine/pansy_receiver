@@ -16,6 +16,15 @@ from meteor_metadata import write_complete_record
 
 ROOT = Path(__file__).resolve().parent
 
+def commit_encounter_state(source, audit):
+    """Stage on the destination filesystem before the atomic state commit."""
+    staging=Path(audit)/f'.encounters-{os.getpid()}.partial'
+    try:
+        shutil.copyfile(source,staging)
+        staging.replace(Path(audit)/'encounters.h5')
+    finally:
+        staging.unlink(missing_ok=True)
+
 
 def execute(arguments):
     subprocess.run(["nice", "-n", "10", *[str(a) for a in arguments]], check=True, timeout=180)
@@ -73,7 +82,7 @@ def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_roo
             if radial_v3:
                 # Metadata commits precede identity-state commits. A failed or
                 # interrupted writer cannot silently mark an unwritten event done.
-                next_state.replace(audit/'encounters.h5')
+                commit_encounter_state(next_state,audit)
             if exhaustive or radial_v3 or h5_has_records(merged):
                 # Only compact evidence is retained; full raw input is transient.
                 for file, suffix in [(candidates, 'candidates'), (selected, 'selection'), (merged, 'published')]:

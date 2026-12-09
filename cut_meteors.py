@@ -303,7 +303,9 @@ def cut_block(checkpoint=None, grouping_checkpoint=None, *, short_arc_trial=None
             cut_res["c_beam_idx"]=[beam_idx]
             cut_res["c_doppler"]=[doppler_ms]
             cut_res["c_range_km"]=[range_km]
-            okey=n.min(tx_idx)
+            # Distinct phase directions may share their first TX pulse. Keep
+            # the detection's unique record key while retaining exact TX times.
+            okey=int(k)
             if not write_complete_record(dmw,pc.cut_metadata_dir,okey,cut_res):
                 print("%s cut already exists; skipping"%(stuffr.unix2datestr(okey/1e6)))
 

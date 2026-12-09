@@ -86,7 +86,9 @@ fn main() -> Result<()> {
     // discrimination from PMSE is validated separately.
     if radial_only {
         for c in &mut candidates {
-            if c.decision == detection::Decision::AngularHead || c.track.radial_velocity_km_s.abs()>100. {
+            if c.decision == detection::Decision::AngularHead
+                || c.track.radial_velocity_km_s.abs() > 100.
+            {
                 c.decision = detection::Decision::Unresolved;
             }
         }
@@ -119,7 +121,7 @@ fn main() -> Result<()> {
         .create("source_result_path")?;
     out.new_dataset_builder()
         .with_data(if radial_only && short_arc_trial {
-            b"pansy-sensitive-v3-radial-short".as_slice()
+            b"pansy-sensitive-v3.1-radial-short".as_slice()
         } else if short_arc_trial {
             b"pansy-sensitive-v2-short-radial-trial".as_slice()
         } else {

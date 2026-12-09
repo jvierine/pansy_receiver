@@ -113,6 +113,27 @@ impl Book {
         self.tracks
             .retain(|e| e.points.last().is_some_and(|p| p.t + 10_000_000 >= newest));
         let match_id = self.tracks.iter().position(|e| {
+            let shared = proposal
+                .iter()
+                .filter(|p| e.points.iter().any(|q| p.t == q.t))
+                .count();
+            let shared_hits = proposal
+                .iter()
+                .filter(|p| {
+                    e.points.iter().any(|q| {
+                        p.t == q.t
+                            && p.beam == q.beam
+                            && matches_existing(p.t, p.r, p.v, &[(q.t, q.r, q.v)])
+                            && coherent(&p.phase, &q.phase)
+                    })
+                })
+                .count();
+            // Window overlap can be a small fraction of a long arc. Four
+            // agreeing exact TX pulses identify shared physical measurements;
+            // normalize to shared support, not the entire subsequent window.
+            if shared_hits >= 4 && shared_hits * 3 >= shared * 2 {
+                return true;
+            }
             let hits = proposal
                 .iter()
                 .filter(|p| {
@@ -162,7 +183,7 @@ mod tests {
                 }
                 EchoPoint {
                     t,
-                    r: 100. - 20. * t as f64 / 1e6 + offset,
+                    r: 160. - 20. * t as f64 / 1e6 + offset,
                     v: -20000.,
                     beam: 0,
                     phase,
@@ -209,6 +230,22 @@ mod tests {
             assert!(book.tracks[0].published);
         }
         std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn moving_wrapped_phases_and_interleaved_beams_keep_one_encounter() {
+        let mut book = Book::default();
+        for window in 0..15 {
+            let mut points = arc(window * 320000, 0., 0.);
+            for p in &mut points {
+                p.beam = ((p.t / 8000) % 5) as u8;
+                for ch in 0..7 {
+                    let phase = ch as f64 * 10. * p.t as f64 / 1e6;
+                    p.phase[ch * 2] = phase.cos() as f32;
+                    p.phase[ch * 2 + 1] = phase.sin() as f32;
+                }
+            }
+            assert_eq!(book.observe(&points), (window == 0, 0));
+        }
     }
     #[test]
     fn separate_short_events_and_real_gaps_are_not_stitched() {

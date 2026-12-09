@@ -215,7 +215,7 @@ pub fn select_with_short_arcs(
             && (10. ..=100.).contains(&radial.abs())
             && moving_range <= 0.3
             && moving_range + 0.3 < stationary_range
-            && e.stationary_prediction.max(e.moving_prediction) >= 0.75;
+            && e.stationary_prediction.max(e.moving_prediction) >= 0.70;
         let decision = if !enough && short_radial {
             Decision::RadialHead
         } else if !enough {
