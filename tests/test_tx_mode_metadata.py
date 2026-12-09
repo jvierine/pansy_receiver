@@ -2,6 +2,7 @@ import errno
 import tempfile
 import subprocess
 import sys
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -54,6 +55,15 @@ def test_other_io_errors_and_retry_exhaustion_fail_closed():
 
 
 def test_real_hdf5_reader_lock_is_retried():
+    if os.environ.get("PANSY_TX_LOCK_TEST_CHILD") != "1":
+        # Old workstation Digital RF disables locks globally on import. Start
+        # HDF5 with locks enabled before importing that version, like Syowa.
+        env = dict(os.environ, HDF5_USE_FILE_LOCKING="TRUE", PANSY_TX_LOCK_TEST_CHILD="1")
+        subprocess.run(
+            [sys.executable, "-c", "import h5py,tempfile,runpy,sys; t=tempfile.TemporaryFile(); f=h5py.File(t,'w'); f.close(); runpy.run_path(sys.argv[1])['test_real_hdf5_reader_lock_is_retried']()", __file__],
+            env=env, check=True, timeout=15,
+        )
+        return
     with tempfile.TemporaryDirectory() as root:
         writer = digital_rf.DigitalMetadataWriter(root, 3600, 60, 1_000_000, 1, "tx")
         writer.write([1], {"id": np.array([1], dtype=np.uint8)})
@@ -63,14 +73,15 @@ def test_real_hdf5_reader_lock_is_retried():
         def serial_driver_write(*args):
             # Syowa's Digital RF opens with the normal HDF5 file driver.
             # Some newer builds use core, so exercise that deployed open here.
-            with h5py.File(path, "a"):
+            with h5py.File(path, "a", locking=True):
                 pass
             original(*args)
 
         writer.write = serial_driver_write
         child = subprocess.Popen(
-            [sys.executable, "-c", "import h5py,sys; f=h5py.File(sys.argv[1],'r'); print('locked',flush=True); sys.stdin.readline(); f.close()", str(path)],
+            [sys.executable, "-c", "import h5py,sys; f=h5py.File(sys.argv[1],'r',locking=True); print('locked',flush=True); sys.stdin.readline(); f.close()", str(path)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+            env=dict(os.environ, HDF5_USE_FILE_LOCKING="TRUE"),
         )
         try:
             assert child.stdout.readline().strip() == "locked"
