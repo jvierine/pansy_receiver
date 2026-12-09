@@ -142,7 +142,44 @@ function clock(){message('utc',utc(Date.now()/1000));freshness();renderHealth();
 // Failures in one feed must not prevent the remaining independent panels.
 let refreshing=false;
 async function refresh(){if(refreshing)return;refreshing=true;$('refresh').disabled=true;
- try{await Promise.allSettled([refreshRTI(),refreshNoise(),refreshTelemetry(),refreshOperations(),refreshHistory()]);}
+ try{await Promise.allSettled([refreshRTI(),refreshNoise(),refreshTelemetry(),refreshOperations(),refreshHistory(),refreshDetectionDiagnostics()]);}
  finally{refreshing=false;$('refresh').disabled=false;if(!document.body.dataset.initialReadyMs)document.body.dataset.initialReadyMs=String(Math.round(performance.now()));}}
 $('refresh').onclick=()=>void refresh();
 void refresh();setInterval(()=>void refresh(),300_000);
+
+let detectionIndex,detectionPacket,detectionSelected='';
+const decisions=['Unresolved','Stationary-compatible','Phase-inconsistent','Radial head candidate','Angular head candidate'];
+async function refreshDetectionDiagnostics(){
+ try{
+  detectionIndex=await json('detection/index.json');
+  const frames=detectionIndex.frames||[];
+  if(!frames.length)throw Error('No completed diagnostic samples have arrived');
+  if(!frames.some(f=>f.file===detectionSelected))detectionSelected=frames[0].file;
+  $('detectionFrame').replaceChildren(...frames.map(f=>{const o=document.createElement('option');o.value=f.file;o.textContent=utc(f.epoch_unix_s);o.selected=f.file===detectionSelected;return o;}));
+  await loadDetectionFrame();
+ }catch(error){message('detectionStatus',`Detection diagnostics delayed: ${error.message}`);}
+}
+async function loadDetectionFrame(){
+ if(!/^frame-[0-9]+\.json$/.test(detectionSelected))throw Error('Invalid diagnostic frame');
+ detectionPacket=await json('detection/'+detectionSelected);
+ await drawDetectionFrame();
+}
+async function drawDetectionFrame(){
+ const d=detectionPacket;if(!d)return;
+ const beam=Number($('detectionBeam').value),b=d.beams.find(b=>b.beam===beam),nx=d.x.length-1,nr=d.y.length-1;
+ const xlabel=`Seconds from ${utc(d.epoch_unix_s).slice(11,19)} UTC`;
+ const shown=d.proposals.filter(p=>p.points.some(p=>p[2]===beam));
+ const overlays=shown.map(p=>({name:`${p.id}: ${decisions[p.decision]}`,color:p.decision>=3?'#d62719':'#b09c82',line:false,radius:p.decision>=3?1.15:.7,points:p.points.filter(p=>p[2]===beam).map(p=>[p[0]-.001,p[1]])}));
+ for(const [id,column]of [['detectionOriginal',2],['detectionResidual',3]]){
+  const values=new Array(nx*nr).fill(null);
+  b.coverage.forEach((n,c)=>{if(n)for(let r=0;r<nr;r++)values[r*nx+c]=5;});
+  for(const cell of b.cells)values[cell[1]*nx+cell[0]]=cell[column];
+  await draw(id,{bounds:[d.x[0],d.y[0],d.x.at(-1),d.y.at(-1)],xlabel,ylabel:'Slant range (km)',series:id==='detectionResidual'?overlays:[],field:{x:d.x,y:d.y,values,limits:d.background_limits_db,palette:'plasma',label:'Peak power / median background (dB)'}});
+ }
+ const age=Date.now()/1000-detectionIndex.generated_unix_s;
+ message('detectionStatus',`${detectionIndex.mode||'Isolated comparison'} · interval ${utc(d.epoch_unix_s)} · report ${Math.max(0,age).toFixed(0)} s old${age>900?' · REPORT STALE':''}`);
+ message('detectionCoverage',`${d.represented_pulses} replayed pulses across five beams · ${d.represented_seconds.toFixed(3)} s represented in ${d.span_seconds.toFixed(3)} s elapsed · ${d.gaps.length} unrepresented intervals. White/blank columns are not zero-power measurements. Proposals are candidates, not reviewed meteor counts.`);
+ table($('detectionDecisions'),['Proposal','Decision','Pulses','Radial velocity (km/s)','Moving / stationary range error (km)','Phase prediction'],shown.map(p=>[String(p.id),decisions[p.decision],String(p.points.length),p.radial_km_s?.toFixed(1)??'—',`${p.range_error_km?.toFixed(3)??'—'} / ${p.stationary_range_error_km?.toFixed(3)??'—'}`,p.phase_prediction?.toFixed(3)??'—']));
+}
+$('detectionFrame').onchange=()=>{detectionSelected=$('detectionFrame').value;void loadDetectionFrame().catch(e=>message('detectionStatus',e.message));};
+$('detectionBeam').onchange=()=>void drawDetectionFrame();
