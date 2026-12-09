@@ -4,12 +4,14 @@ use rustplotlib::*;
 fn main() -> Result<()> {
     let a: Vec<_> = std::env::args().skip(1).collect();
     ensure!(
-        a.len() == 3 || a.len() == 5,
+        a.len() == 3 || a.len() == 5 || a.len()==6,
         "usage: detection_profile_plot PROFILE.h5 SELECTION.h5 OUTPUT.png [RANGE_MIN_KM RANGE_MAX_KM]"
     );
     let h = hdf5::File::open(&a[0])?;
     let sel = hdf5::File::open(&a[1])?;
-    let ylim = if a.len() == 5 {
+    let beam=if a.len()==6 {Some(a[5].parse::<u8>()?)}else{None};
+    ensure!(beam.is_none_or(|b|b<5),"beam must be 0..4");
+    let ylim = if a.len() >= 5 {
         [a[3].parse::<f64>()?, a[4].parse::<f64>()?]
     } else {
         [80., 100.]
@@ -26,10 +28,16 @@ fn main() -> Result<()> {
         "After stationary-echo subtraction; fine red trace beside retained head"
     };
     let g = h.group("preselection_rti")?;
-    let t = g.dataset("sample_idx")?.read_raw::<u64>()?;
+    let all_t = g.dataset("sample_idx")?.read_raw::<u64>()?;
+    let all_b=h.dataset("baseline/beam_id")?.read_raw::<u8>()?;
+    let rows:Vec<_>=(0..all_t.len()).filter(|&i|beam.is_none_or(|b|all_b[i]==b)).collect();
+    let t:Vec<_>=rows.iter().map(|&i|all_t[i]).collect();
+    ensure!(!t.is_empty(),"no profiles for this beam");
+    let period=if beam.is_some(){8000}else{1600};
     let range = g.dataset("range_km")?.read_raw::<f64>()?;
     let st = h.dataset("experimental/sample_idx")?.read_raw::<u64>()?;
     let sr = h.dataset("experimental/range_km")?.read_raw::<f32>()?;
+    let sb=h.dataset("experimental/beam_id")?.read_raw::<u8>()?;
     let sl = sel.dataset("head_track_id")?.read_raw::<i32>()?;
     ensure!(sl.len() == st.len(), "selection shape");
     let epoch = t[0] / 1_000_000 * 1_000_000;
@@ -50,20 +58,20 @@ fn main() -> Result<()> {
     // across an absent batch, as an irregular-time pcolormesh otherwise does.
     let gaps: Vec<_> = t
         .windows(2)
-        .filter(|p| p[1] > p[0] + 1600)
+        .filter(|p| p[1] > p[0] + period+2)
         .map(|p| {
             [
-                ((p[0] + 1600 - epoch) as f64) / 1e6,
+                ((p[0] + period - epoch) as f64) / 1e6,
                 ((p[1] - epoch) as f64) / 1e6,
             ]
         })
         .collect();
-    let missing_us: u64 = t.windows(2).map(|p| p[1] - p[0] - 1600).sum();
+    let missing_us: u64 = t.windows(2).map(|p| (p[1]-p[0]).saturating_sub(period)).sum();
     println!(
         "PULSE_COVERAGE pulses={} sampled_ms={:.3} span_ms={:.3} gaps={} unrepresented_ms={:.3}",
         t.len(),
-        t.len() as f64 * 1.6,
-        (t[t.len() - 1] + 1600 - t[0]) as f64 / 1000.,
+        t.len() as f64 * period as f64/1000.,
+        (t[t.len() - 1] + period - t[0]) as f64 / 1000.,
         gaps.len(),
         missing_us as f64 / 1000.
     );
@@ -71,7 +79,7 @@ fn main() -> Result<()> {
         .iter()
         .map(|&v| (v - epoch) as f64 / 1e6)
         .chain(std::iter::once(
-            (t[t.len() - 1] + 1600 - epoch) as f64 / 1e6,
+            (t[t.len() - 1] + period - epoch) as f64 / 1e6,
         ))
         .collect();
     let dy = range[1] - range[0];
@@ -87,10 +95,10 @@ fn main() -> Result<()> {
         (1, "residual_peak_power_over_median_db", selected_title),
     ] {
         let raw = g.dataset(name)?.read_raw::<f32>()?;
-        let mut values = vec![0.; raw.len()];
+        let mut values = vec![0.; t.len()*range.len()];
         for j in 0..t.len() {
             for k in 0..range.len() {
-                values[k * t.len() + j] = raw[j * range.len() + k] as f64;
+                values[k * t.len() + j] = raw[rows[j] * range.len() + k] as f64;
             }
         }
         let rect = Rect::new(24., 17. + row as f64 * 48., 150., 36.);
@@ -114,8 +122,8 @@ fn main() -> Result<()> {
         )?));
         if row == 1 {
             let mut tracks = std::collections::BTreeMap::<i32, Vec<[f64; 2]>>::new();
-            for ((&t, &r), &id) in st.iter().zip(&sr).zip(&sl) {
-                if id >= 0 {
+            for (i,((&t, &r), &id)) in st.iter().zip(&sr).zip(&sl).enumerate() {
+                if id >= 0 && beam.is_none_or(|b|sb[i]==b) {
                     tracks
                         .entry(id)
                         .or_default()
@@ -159,8 +167,8 @@ fn main() -> Result<()> {
     ));
     f.labels.push(Label::new(
         format!(
-            "{}; five beams interleaved; blue: no replayed pulse",
-            date.format("%Y-%m-%d")
+            "{}; {}; blue: no replayed pulse",
+            date.format("%Y-%m-%d"),beam.map(|b|format!("beam {}",b+1)).unwrap_or_else(||"five beams interleaved".into())
         ),
         100.,
         120.,
