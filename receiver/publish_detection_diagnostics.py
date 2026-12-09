@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import time
+import h5py
 
 def publish(root, output, destination):
     files=sorted(root.glob('20??????/frame-*.json'),key=lambda p:int(p.stem[6:]),reverse=True)[:30]
@@ -12,25 +13,50 @@ def publish(root, output, destination):
         print('Waiting for completed native diagnostic packets',flush=True)
         return
     output.mkdir(parents=True,exist_ok=True)
+    binaries=Path(__file__).resolve().parents[1]/'monitor-bin'
+    binary=binaries/'diagnostic_packet-x86_64'
     frames=[]
     for file in files:
         # Packet arithmetic and reductions were completed by Rust. This bridge
         # reads only metadata and transfers completed, noninjected display files.
         with file.open() as source: packet=json.load(source)
+        if not packet.get('pipeline_finalized'):
+            key=file.stem[6:]
+            subprocess.run([str(binary),str(file.parent/f'sensitive-{key}-candidates.h5'),str(file.parent/f'sensitive-{key}-selection.h5'),str(file),'--metadata','/media/analysis/metadata'],check=True,timeout=30)
+            with file.open() as source:packet=json.load(source)
         if packet['controls_included']:raise ValueError('injected control cannot be a science diagnostic')
         frames.append(dict(file=file.name,epoch_unix_s=packet['epoch_unix_s']))
     previous=output/'published-state.json'
-    done=json.loads(previous.read_text()) if previous.exists() else []
-    for file in reversed(files):
-        if file.name not in done:
+    done=json.loads(previous.read_text()) if previous.exists() else {}
+    if isinstance(done,list):done={name:0 for name in done}
+    started=time.monotonic()
+    for file in files:
+        if time.monotonic()-started>120:break
+        stamp=file.stat().st_mtime_ns
+        if done.get(file.name)!=stamp:
             subprocess.run(['rsync','-az','--bwlimit=1','--timeout=90',str(file),destination],check=True,timeout=180)
-            done.append(file.name)
+            done[file.name]=stamp
             temporary=previous.with_suffix('.partial')
-            temporary.write_text(json.dumps(done[-500:]))
+            temporary.write_text(json.dumps(done))
             temporary.replace(previous)
     index=output/'index.json'
-    index.write_text(json.dumps(dict(generated_unix_s=time.time(),mode=('Production supplemental radial detector' if os.environ.get('PANSY_SENSITIVE_DETECTION')=='1' else 'Live isolated radial-detector comparison; established production detector'),frames=frames),separators=(',',':')))
+    sampler={}
+    if (root/'state.h5').exists():
+        with h5py.File(root/'state.h5') as h:
+            sampler={name:int(h[name][()]) for name in ['run_count','last_mf_key','head_candidates']}
+            sampler['completed_unix_s']=float(h['completed_unix_s'][()])
+    frames=[frame for frame in frames if frame['file'] in done]
+    if not frames:return
+    index.write_text(json.dumps(dict(generated_unix_s=time.time(),sampler=sampler,mode=('Production supplemental radial detector' if os.environ.get('PANSY_SENSITIVE_DETECTION')=='1' else 'Live isolated radial-detector comparison; established production detector'),frames=frames),separators=(',',':')))
     subprocess.run(['rsync','-az','--bwlimit=1','--timeout=90',str(index),destination],check=True,timeout=180)
+    overview=output/'overview.json'
+    last_overview=overview.stat().st_mtime if overview.exists() else 0
+    if time.time()-last_overview>300:
+        try:
+            subprocess.run([str(binaries/'search_diagnostic-x86_64'),'/media/analysis/metadata',str(Path.home()/'.local/state/pansy_receiver'),str(overview)],check=True,timeout=45)
+            subprocess.run(['rsync','-az','--bwlimit=1','--timeout=90',str(overview),destination],check=True,timeout=180)
+        except (OSError,subprocess.SubprocessError) as error:
+            print('Search overview refresh delayed:',error,flush=True)
     print(f'DIAGNOSTICS_PUBLISHED frames={len(frames)} latest={frames[0]["epoch_unix_s"]}',flush=True)
 
 if __name__=='__main__':

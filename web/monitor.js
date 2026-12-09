@@ -142,7 +142,7 @@ function clock(){message('utc',utc(Date.now()/1000));freshness();renderHealth();
 // Failures in one feed must not prevent the remaining independent panels.
 let refreshing=false;
 async function refresh(){if(refreshing)return;refreshing=true;$('refresh').disabled=true;
- try{await Promise.allSettled([refreshRTI(),refreshNoise(),refreshTelemetry(),refreshOperations(),refreshHistory(),refreshDetectionDiagnostics()]);}
+ try{await Promise.allSettled([refreshRTI(),refreshNoise(),refreshTelemetry(),refreshOperations(),refreshHistory(),refreshDetectionDiagnostics(),refreshDetectionOverview()]);}
  finally{refreshing=false;$('refresh').disabled=false;if(!document.body.dataset.initialReadyMs)document.body.dataset.initialReadyMs=String(Math.round(performance.now()));}}
 $('refresh').onclick=()=>void refresh();
 void refresh();setInterval(()=>void refresh(),300_000);
@@ -170,16 +170,30 @@ async function drawDetectionFrame(){
  const xlabel=`Seconds from ${utc(d.epoch_unix_s).slice(11,19)} UTC`;
  const shown=d.proposals.filter(p=>p.points.some(p=>p[2]===beam));
  const overlays=shown.map(p=>({name:`${p.id}: ${decisions[p.decision]}`,color:p.decision>=3?'#d62719':'#b09c82',line:false,radius:p.decision>=3?1.15:.7,points:p.points.filter(p=>p[2]===beam).map(p=>[p[0]-.001,p[1]])}));
+ const written=(d.published_tracks||[]).map((points,i)=>({name:i===0?'Written detections':'',color:'#39834f',line:false,radius:.8,points:points.filter(p=>p[2]===beam).map(p=>[p[0]+.001,p[1]])}));
  for(const [id,column]of [['detectionOriginal',2],['detectionResidual',3]]){
   const values=new Array(nx*nr).fill(null);
   b.coverage.forEach((n,c)=>{if(n)for(let r=0;r<nr;r++)values[r*nx+c]=5;});
   for(const cell of b.cells)values[cell[1]*nx+cell[0]]=cell[column];
-  await draw(id,{bounds:[d.x[0],d.y[0],d.x.at(-1),d.y.at(-1)],xlabel,ylabel:'Slant range (km)',series:id==='detectionResidual'?overlays:[],field:{x:d.x,y:d.y,values,limits:d.background_limits_db,palette:'plasma',label:'Peak power / median background (dB)'}});
+  await draw(id,{bounds:[d.x[0],Math.max(60,d.y[0]),d.x.at(-1),Math.min(140,d.y.at(-1))],xlabel,ylabel:'Slant range (km)',series:id==='detectionResidual'?[...written,...overlays]:written,field:{x:d.x,y:d.y,values,limits:d.background_limits_db,palette:'plasma',label:'Peak power / median background (dB)'}});
  }
  const age=Date.now()/1000-detectionIndex.generated_unix_s;
- message('detectionStatus',`${detectionIndex.mode||'Isolated comparison'} · interval ${utc(d.epoch_unix_s)} · report ${Math.max(0,age).toFixed(0)} s old${age>900?' · REPORT STALE':''}`);
+ const sampleAge=Math.max(0,Date.now()/1000-d.epoch_unix_s),runs=detectionIndex.sampler?.run_count;
+ message('detectionStatus',`${detectionIndex.mode||'Isolated comparison'} · interval ${utc(d.epoch_unix_s)} · sample ${sampleAge.toFixed(0)} s old · report ${Math.max(0,age).toFixed(0)} s old${runs?' · '+runs+' completed diagnostic samples':''}${age>900?' · REPORT STALE':''}`);
  message('detectionCoverage',`${d.represented_pulses} replayed pulses across five beams · ${d.represented_seconds.toFixed(3)} s represented in ${d.span_seconds.toFixed(3)} s elapsed · ${d.gaps.length} unrepresented intervals. White/blank columns are not zero-power measurements. Proposals are candidates, not reviewed meteor counts.`);
- table($('detectionDecisions'),['Proposal','Decision','Pulses','Radial velocity (km/s)','Moving / stationary range error (km)','Phase prediction'],shown.map(p=>[String(p.id),decisions[p.decision],String(p.points.length),p.radial_km_s?.toFixed(1)??'—',`${p.range_error_km?.toFixed(3)??'—'} / ${p.stationary_range_error_km?.toFixed(3)??'—'}`,p.phase_prediction?.toFixed(3)??'—']));
+ const status=(match,complete)=>match===true?'Saved':match===false?(complete?'No match':'Pending'):'Not checked';
+ table($('detectionDecisions'),['Proposal','Selector decision','Pulses','Peak SNR (dB)','Radial velocity (km/s)','Moving / stationary range error (km)','Phase prediction','Detection match','Voltage cut','Trajectory fit'],shown.map(p=>[String(p.id),decisions[p.decision],String(p.points.length),p.peak_excess_db?.toFixed(1)??'—',p.radial_km_s?.toFixed(1)??'—',`${p.range_error_km?.toFixed(3)??'—'} / ${p.stationary_range_error_km?.toFixed(3)??'—'}`,p.phase_prediction?.toFixed(3)??'—',status(p.published_match,d.grouping_completed),status(p.cut_match,d.cutting_completed),p.fit_match===false&&d.fitting_completed&&p.passes_fit_peak_gate===false?'Below 13.01 dB precheck':status(p.fit_match,d.fitting_completed)]));
 }
 $('detectionFrame').onchange=()=>{detectionSelected=$('detectionFrame').value;void loadDetectionFrame().catch(e=>message('detectionStatus',e.message));};
 $('detectionBeam').onchange=()=>void drawDetectionFrame();
+let detectionOverview;
+async function refreshDetectionOverview(){try{detectionOverview=await json('detection/overview.json');await drawDetectionOverview();}catch(error){message('detectionOverviewStatus',`Search overview delayed: ${error.message}`);}}
+async function drawDetectionOverview(){
+ const d=detectionOverview;if(!d)return;
+ const beam=Number($('detectionOverviewBeam').value),b=d.beams[beam],nx=d.x.length-1,nr=d.y.length-1,values=new Array(nx*nr).fill(null);
+ for(const [c,r,v]of b.cells)values[r*nx+c]=v;
+ const series=d.published_tracks.map((p,i)=>({name:i===0?'Written detections':'',color:'#39834f',line:false,radius:.8,points:p.filter(p=>p[2]===beam).map(p=>[p[0],p[1]])}));
+ await draw('detectionOverviewPlot',{bounds:[0,60,d.x.at(-1),140],xlabel:'Time (UTC)',ylabel:'Slant range (km)',utc_origin_seconds:d.epoch_unix_s,series,field:{x:d.x,y:d.y,values,limits:[5,20],palette:'plasma',label:'Search peak / background (dB)'}});
+ message('detectionOverviewStatus',`${utc(d.epoch_unix_s)}–${utc(d.end_unix_s).slice(11)} · ${d.represented_pulses} represented meteor-mode search pulses across five beams · ${d.published_tracks.length} detection traces${d.represented_pulses===0?' · No meteor-mode search samples in this interval':''}`);
+}
+$('detectionOverviewBeam').onchange=()=>void drawDetectionOverview();
