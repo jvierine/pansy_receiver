@@ -20,7 +20,7 @@ def publish(root, output, destination):
         # Packet arithmetic and reductions were completed by Rust. This bridge
         # reads only metadata and transfers completed, noninjected display files.
         with file.open() as source: packet=json.load(source)
-        if not packet.get('pipeline_finalized') or packet.get('display_encoding_version')!=2:
+        if not packet.get('pipeline_finalized') or packet.get('display_encoding_version')!=3:
             key=file.stem[6:]
             subprocess.run([str(binary),str(file.parent/f'sensitive-{key}-candidates.h5'),str(file.parent/f'sensitive-{key}-selection.h5'),str(file),'--metadata','/media/analysis/metadata'],check=True,timeout=30)
             with file.open() as source:packet=json.load(source)

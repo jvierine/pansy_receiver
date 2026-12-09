@@ -174,7 +174,10 @@ async function drawDetectionFrame(){
  for(const [id,column]of [['detectionOriginal',2],['detectionResidual',3]]){
   const values=new Array(nx*nr).fill(null);
   b.coverage.forEach((n,c)=>{if(n)for(let r=0;r<nr;r++)values[r*nx+c]=5;});
-  for(const cell of b.cells)values[cell[1]*nx+cell[0]]=cell[column];
+  if(b.pixels_hex){
+   if(b.pixels_hex.length!==nx*nr*4)throw new Error('Invalid diagnostic pixel shape');
+   for(let i=0;i<nx*nr;i++)if(b.coverage[i%nx])values[i]=parseInt(b.pixels_hex.slice(i*4+(column-2)*2,i*4+(column-2)*2+2),16)*b.pixel_unit_db;
+  }else for(const cell of b.cells)values[cell[1]*nx+cell[0]]=cell[column];
   await draw(id,{bounds:[d.x[0],Math.max(60,d.y[0]),d.x.at(-1),Math.min(140,d.y.at(-1))],xlabel,ylabel:'Slant range (km)',series:id==='detectionResidual'?[...written,...overlays]:written,field:{x:d.x,y:d.y,values,limits:d.background_limits_db,palette:'plasma',label:'Peak power / median background (dB)'}});
  }
  const age=Date.now()/1000-detectionIndex.generated_unix_s;

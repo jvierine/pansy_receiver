@@ -157,13 +157,19 @@ fn main() -> Result<()> {
                 }
             }
         }
-        let cells: Vec<_> = image
-            .into_iter()
-            .map(|((row, col), (v, w))| {
-                json!([col, row, (v as f64 * 10.).round() / 10., (w as f64 * 10.).round() / 10.])
-            })
-            .collect();
-        panels.push(json!({"beam":beam,"coverage":coverage,"cells":cells}));
+        // Fixed-size display pixels prevent dense PMSE profiles from expanding
+        // into unbounded coordinate tuples. Full precision remains in HDF5.
+        let mut pixels = vec![50u8; nx*r.len()*2];
+        for ((row,col),(v,w)) in image {
+            let i=(row*nx+col)*2;
+            pixels[i]=(v*10.).round().clamp(50.,255.) as u8;
+            pixels[i+1]=(w*10.).round().clamp(50.,255.) as u8;
+        }
+        let hex: String=pixels.iter().flat_map(|&b| {
+            let digits=b"0123456789abcdef";
+            [digits[(b>>4) as usize] as char,digits[(b&15) as usize] as char]
+        }).collect();
+        panels.push(json!({"beam":beam,"coverage":coverage,"pixels_hex":hex,"pixel_unit_db":0.1}));
     }
     let st = raw.dataset("experimental/sample_idx")?.read_raw::<u64>()?;
     let sr = raw.dataset("experimental/range_km")?.read_raw::<f32>()?;
@@ -254,7 +260,7 @@ fn main() -> Result<()> {
         .filter(|p| !p.is_empty())
         .collect();
     let packet = json!({"schema":"pansy_detection_diagnostics_v1","epoch_unix_s":epoch/1_000_000,"x":x,"y":y,"beams":panels,"proposals":proposals,"published_tracks":overlays,"gaps":gaps,"represented_pulses":t.len(),"represented_seconds":t.len() as f64*0.0016,"span_seconds":(t[t.len()-1]+1600-t[0]) as f64/1e6,"algorithm":algorithm,"background_limits_db":[5,20],"display_floor_db":5,"controls_included":false,
-        "display_encoding_version":2,"grouping_completed":grouped,"cutting_completed":cut_done,"fitting_completed":fit_done,"metadata_errors":metadata_errors,"pipeline_finalized":grouped&&cut_done&&fit_done&&metadata_errors.is_empty()});
+        "display_encoding_version":3,"grouping_completed":grouped,"cutting_completed":cut_done,"fitting_completed":fit_done,"metadata_errors":metadata_errors,"pipeline_finalized":grouped&&cut_done&&fit_done&&metadata_errors.is_empty()});
     let temporary = Path::new(&a[2]).with_extension(format!("{}.partial", std::process::id()));
     std::fs::write(&temporary, serde_json::to_vec(&packet)?)?;
     std::fs::rename(temporary, &a[2])?;
