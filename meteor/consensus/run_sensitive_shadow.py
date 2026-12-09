@@ -49,14 +49,14 @@ def execute(argv, timeout=44):
     return result.returncode
 
 
-def save_state(path, key, count, heads):
+def save_state(path, key, count, heads, algorithm='pansy-sensitive-v2-beam-heldout'):
     temporary = path.with_suffix(f'.{os.getpid()}.partial')
     with h5py.File(temporary, 'x') as h:
         h['last_mf_key'] = key
         h['run_count'] = count
         h['head_candidates'] = heads
         h['completed_unix_s'] = time.time()
-        h['algorithm'] = 'pansy-sensitive-v2-beam-heldout'
+        h['algorithm'] = algorithm
     temporary.replace(path)
 
 
@@ -109,17 +109,24 @@ def run(args):
                         if status == 75:
                             return
                     command = [raw_binary, raw, candidate_temp]
+                    if getattr(args,'diagnostics',False) and injection is None:
+                        command += ['--rti']
                     if injection is not None:
                         command += ['--inject', str(injection)]
                     execute(command)
                     candidate_temp.replace(final_candidates)
                 # Rust records the permanent source path in the selection file.
                 # A complete candidate file is retained for retry on failure.
-                execute([select_binary, final_candidates, selected_temp])
+                execute([select_binary, final_candidates, selected_temp,
+                         *(['--short-arc-trial','--radial-only'] if getattr(args,'radial_short',False) else [])])
                 selected_temp.replace(final_selection)
+                if getattr(args,'diagnostics',False) and injection is None:
+                    display = day/f'frame-{key}.json'
+                    execute([args.bin_dir/'diagnostic_packet-x86_64', final_candidates, final_selection, display])
             with h5py.File(selection, 'r') as h:
                 heads = int(h.attrs['head_candidates'])
-            save_state(state, key, count+1, heads)
+                algorithm=bytes(h['algorithm'][:]).decode() if 'algorithm' in h else 'pansy-sensitive-v2-beam-heldout'
+            save_state(state, key, count+1, heads, algorithm)
             print(f'SHADOW_COMPLETE key={key} run={count+1} heads={heads} output={selection}', flush=True)
         retain_recent(root)
 
@@ -131,6 +138,8 @@ def main():
     p.add_argument('--raw', default='/media/archive')
     p.add_argument('--mf', default='/media/analysis/metadata/mf')
     p.add_argument('--controls-every', type=int, default=5)
+    p.add_argument('--radial-short', action='store_true')
+    p.add_argument('--diagnostics', action='store_true')
     args = p.parse_args()
     if args.controls_every < 0:
         p.error('controls-every must be nonnegative')

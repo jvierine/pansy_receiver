@@ -1,0 +1,15 @@
+[Unit]
+Description=PANSY native detector diagnostics publisher
+
+[Service]
+Type=oneshot
+Environment=PANSY_PROCESSING_REPO_OVERRIDE=__PANSY_RECEIVER_REPO__
+Environment=PANSY_RECEIVER_CONFIG=%h/.config/pansy-receiver/pansy-receiver.env
+Environment=OPENBLAS_NUM_THREADS=1
+WorkingDirectory=__PANSY_RECEIVER_REPO__
+ExecStart=__PANSY_RECEIVER_REPO__/receiver/scripts/pansy_processing_service.sh python3 -u receiver/publish_detection_diagnostics.py
+CPUQuota=25%
+Nice=19
+MemoryMax=256M
+TimeoutStartSec=300
+NoNewPrivileges=true

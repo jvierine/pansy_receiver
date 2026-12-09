@@ -10,6 +10,8 @@ fn main() -> Result<()> {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
     let short_arc_trial = args.iter().any(|s| s == "--short-arc-trial");
     args.retain(|s| s != "--short-arc-trial");
+    let radial_only = args.iter().any(|s| s == "--radial-only");
+    args.retain(|s| s != "--radial-only");
     ensure!(
         args.len() == 2 || args.len() == 4,
         "usage: select_sensitive INPUT.h5 OUTPUT.h5 [--index RAW_INDEX.h5]"
@@ -78,8 +80,17 @@ fn main() -> Result<()> {
         include_str!("../../../../cfg/connections.txt"),
         include_str!("../../../../cfg/antpos.csv"),
     )?;
-    let candidates =
+    let mut candidates =
         detection::select_with_short_arcs(&points, &phase, &beams, &pos, short_arc_trial)?;
+    // Angular-only candidates stay unresolved until real-data point-source
+    // discrimination from PMSE is validated separately.
+    if radial_only {
+        for c in &mut candidates {
+            if c.decision == detection::Decision::AngularHead {
+                c.decision = detection::Decision::Unresolved;
+            }
+        }
+    }
     let mut labels = vec![-1i32; n];
     let mut accepted = vec![-1i32; n];
     let mut decisions = vec![-1i32; n];
@@ -107,7 +118,9 @@ fn main() -> Result<()> {
         .with_data(args[0].as_bytes())
         .create("source_result_path")?;
     out.new_dataset_builder()
-        .with_data(if short_arc_trial {
+        .with_data(if radial_only && short_arc_trial {
+            b"pansy-sensitive-v3-radial-short".as_slice()
+        } else if short_arc_trial {
             b"pansy-sensitive-v2-short-radial-trial".as_slice()
         } else {
             b"pansy-sensitive-v2-beam-heldout".as_slice()

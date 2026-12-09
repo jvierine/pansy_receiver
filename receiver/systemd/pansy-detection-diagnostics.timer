@@ -1,0 +1,10 @@
+[Unit]
+Description=Update PANSY detector diagnostics after each completed publication
+
+[Timer]
+OnBootSec=45
+OnUnitInactiveSec=60
+Unit=pansy-detection-diagnostics.service
+
+[Install]
+WantedBy=timers.target
