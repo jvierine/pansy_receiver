@@ -30,12 +30,16 @@ def publish(root, output, destination):
     done=json.loads(previous.read_text()) if previous.exists() else {}
     if isinstance(done,list):done={name:0 for name in done}
     started=time.monotonic()
+    uploaded=0
     for file in files:
-        if time.monotonic()-started>120:break
+        # Reserve the remainder of the bounded service run for its index and
+        # overview. A backlog must not repeatedly hide a freshly uploaded frame.
+        if uploaded>=1 or time.monotonic()-started>120:break
         stamp=file.stat().st_mtime_ns
         if done.get(file.name)!=stamp:
             subprocess.run(['rsync','-az','--bwlimit=1','--timeout=90',str(file),destination],check=True,timeout=180)
             done[file.name]=stamp
+            uploaded+=1
             temporary=previous.with_suffix('.partial')
             temporary.write_text(json.dumps(done))
             temporary.replace(previous)
