@@ -1,0 +1,10 @@
+[Unit]
+Description=Check PANSY detector completion every thirty seconds
+
+[Timer]
+OnBootSec=30
+OnUnitInactiveSec=30
+Unit=pansy-detector-health-guard.service
+
+[Install]
+WantedBy=timers.target

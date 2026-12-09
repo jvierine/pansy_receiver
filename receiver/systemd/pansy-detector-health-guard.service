@@ -1,0 +1,13 @@
+[Unit]
+Description=PANSY supplemental detector completion and rollback guard
+
+[Service]
+Type=oneshot
+Environment=PANSY_RECEIVER_CONFIG=%h/.config/pansy-receiver/pansy-receiver.env
+WorkingDirectory=__PANSY_RECEIVER_REPO__
+ExecStart=__PANSY_RECEIVER_REPO__/receiver/scripts/pansy_processing_service.sh python3 -u receiver/detector_health_guard.py
+CPUQuota=10%
+Nice=19
+MemoryMax=256M
+TimeoutStartSec=90
+NoNewPrivileges=true
