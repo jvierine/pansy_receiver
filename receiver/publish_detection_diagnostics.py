@@ -62,7 +62,14 @@ def publish(root, output, destination):
             sampler['completed_unix_s']=float(h['completed_unix_s'][()])
     frames=[frame for frame in frames if frame['file'] in done]
     if not frames:return
-    index.write_text(json.dumps(dict(generated_unix_s=time.time(),sampler=sampler,mode=('Production supplemental radial detector' if os.environ.get('PANSY_SENSITIVE_DETECTION')=='1' else 'Live isolated radial-detector comparison; established production detector'),frames=frames),separators=(',',':')))
+    health={'supplement_enabled':os.environ.get('PANSY_SENSITIVE_DETECTION')=='1'}
+    state=Path.home()/'.local/state/pansy_receiver/sensitive_guard_v3.h5'
+    if state.exists():
+        with h5py.File(state) as h:
+            for name in ['checked_unix_s','grouping_lag_seconds','rollback_completed_unix_s']:
+                if name in h.attrs:health[name]=float(h.attrs[name])
+            if 'reason' in h.attrs:health['reason']=str(h.attrs['reason'])
+    index.write_text(json.dumps(dict(generated_unix_s=time.time(),sampler=sampler,health=health,mode=('Production supplemental radial detector' if health['supplement_enabled'] else 'Live isolated radial-detector comparison; established production detector'),frames=frames),separators=(',',':')))
     subprocess.run(['rsync','-az','--bwlimit=1','--timeout=90',str(index),destination],check=True,timeout=180)
     overview=output/'overview.json'
     last_overview=overview.stat().st_mtime if overview.exists() else 0
