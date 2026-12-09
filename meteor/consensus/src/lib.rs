@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 pub mod angular;
 pub mod beam_motion;
 pub mod detection;
+pub mod mode;
 pub mod motion;
 pub mod phase;
 
