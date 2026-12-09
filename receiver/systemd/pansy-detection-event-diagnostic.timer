@@ -1,0 +1,10 @@
+[Unit]
+Description=Sample newly recovered head echoes every minute
+
+[Timer]
+OnBootSec=60
+OnUnitInactiveSec=60
+Unit=pansy-detection-event-diagnostic.service
+
+[Install]
+WantedBy=timers.target

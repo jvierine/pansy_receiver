@@ -1,0 +1,15 @@
+[Unit]
+Description=PANSY raw-voltage diagnostics around newly recovered head echoes
+
+[Service]
+Type=oneshot
+Environment=PANSY_PROCESSING_REPO_OVERRIDE=__PANSY_RECEIVER_REPO__
+Environment=PANSY_RECEIVER_CONFIG=%h/.config/pansy-receiver/pansy-receiver.env
+Environment=OPENBLAS_NUM_THREADS=1
+WorkingDirectory=__PANSY_RECEIVER_REPO__
+ExecStart=__PANSY_RECEIVER_REPO__/receiver/scripts/pansy_processing_service.sh python3 -u receiver/sample_detection_event.py
+CPUQuota=100%
+Nice=19
+MemoryMax=1G
+TimeoutStartSec=90
+NoNewPrivileges=true
