@@ -24,7 +24,7 @@ def main():
     for path in sorted(a.audit.glob('sensitive-*-published.h5')):
         with h5py.File(path) as h:
             for name in h:
-                sample = int(h[name]['tx_idx'][0])
+                sample = int(h[name].attrs.get('record_key',h[name]['tx_idx'][0]))
                 if sample >= a.since:
                     keys.add(sample)
     cuts = []
