@@ -7,6 +7,8 @@ import argparse
 import os
 from pathlib import Path
 import sys
+import shutil
+import subprocess
 import digital_rf
 import h5py
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +35,23 @@ def main():
         p.error('output must be a new validation directory outside production metadata')
     root.mkdir(parents=True)
     start, end = a.start*1_000_000, (a.start+a.seconds)*1_000_000
+    os.environ['PANSY_SENSITIVE_SOURCE_ROOT'] = str(ROOT)
+    binary_root = Path(os.environ.get('PANSY_SENSITIVE_BIN_DIR', ROOT/'replay-bin'))
+    calibration = root/'calibration'
+    calibration.mkdir()
+    calibration_files = [ROOT/'data/mesocal.h5', *[ROOT/f'data/phases{i}.h5' for i in range(5)]]
+    for file in calibration_files:
+        shutil.copyfile(file, calibration/file.name)
+    with h5py.File(root/'comparison_manifest.h5', 'x') as h:
+        h.attrs['start_sample'] = start
+        h.attrs['end_sample_exclusive'] = end
+        h.attrs['exhaustive_replay'] = a.exhaustive
+        h.attrs['raw_root'] = pc.raw_voltage_dir
+        h.attrs['mf_root'] = pc.mf_metadata_dir
+        h.attrs['baseline_metadata_root'] = pc.detections_metadata_dir
+        h.attrs['source_git_commit'] = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
+        h.attrs['binary_checksums'] = (binary_root/'DETECTION_SHA256SUMS').read_text()
+        h.attrs['calibration_checksums'] = subprocess.check_output(['sha256sum', *map(str, calibration_files)], text=True)
     detections, cuts = root/'detections', root/'cut'
     detections.mkdir()
     writer = digital_rf.DigitalMetadataWriter(str(detections), 3600, 600, 1_000_000, 1, 'det')
