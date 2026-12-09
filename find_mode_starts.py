@@ -9,6 +9,7 @@ import stuffr
 import time
 import pansy_config as pc
 import traceback
+from tx_mode_metadata import write_mode_records
 
 ENABLE_ISR_MODE = os.environ.get("PANSY_ENABLE_ISR_MODE", "0") == "1"
 PROGRESS_PATH = Path(
@@ -43,10 +44,7 @@ def write_mode_metadata(writer, start_indices, idx0, idx1, mode_id):
     ]
     if in_window.size == 0:
         return 0
-    writer.write(
-        in_window,
-        {"id": n.full(in_window.size, mode_id, dtype=n.uint8)},
-    )
+    write_mode_records(writer, pc.tx_metadata_dir, in_window, mode_id)
     return int(in_window.size)
 
 def update_tx_pulses():
