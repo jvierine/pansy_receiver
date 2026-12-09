@@ -86,7 +86,7 @@ fn main() -> Result<()> {
     // discrimination from PMSE is validated separately.
     if radial_only {
         for c in &mut candidates {
-            if c.decision == detection::Decision::AngularHead {
+            if c.decision == detection::Decision::AngularHead || c.track.radial_velocity_km_s.abs()>100. {
                 c.decision = detection::Decision::Unresolved;
             }
         }
