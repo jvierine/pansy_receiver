@@ -1,6 +1,8 @@
 //! Compare accepted native tracks against the production stream before publishing.
 use anyhow::{bail, ensure, Result};
+use pansy_meteor_consensus::encounter::{Book, EchoPoint};
 use rdigital_rf::metadata::{Numeric, Reader};
+use std::path::Path;
 fn floats(v: &Numeric) -> Result<Vec<f64>> {
     match v {
         Numeric::F32(x) => Ok(x.iter().map(|&x| x as f64).collect()),
@@ -28,17 +30,28 @@ fn indices(v: &Numeric) -> Result<Vec<u64>> {
 fn main() -> Result<()> {
     let a: Vec<_> = std::env::args().skip(1).collect();
     ensure!(
-        a.len() == 5,
+        a.len() == 5 || (a.len() == 9 && a[5] == "--encounters" && a[7] == "--next-state"),
         "usage: merge_sensitive SELECTION.h5 DETECTION_ROOT START_US END_US OUTPUT.h5"
     );
     let start = a[2].parse::<u64>()?;
     let end = a[3].parse::<u64>()?;
+    let persistent = a.len() == 9;
+    let mut book = if persistent {
+        Book::load(Path::new(&a[6]))?
+    } else {
+        Book::default()
+    };
     let old = Reader::open(&a[1])?.read(
         start.saturating_sub(2_000_000)..end + 2_000_000,
         &["tx_idx", "range", "doppler"],
     )?;
     let mut seen = vec![];
-    for record in old.values() {
+    for (&key, record) in &old {
+        // Supplemental encounters have measured phase support in the book.
+        // Comparing only their scalar range/velocity would merge two directions.
+        if persistent && book.tracks.iter().any(|e| e.published && e.id == key) {
+            continue;
+        }
         let t = indices(&record["tx_idx"].values)?;
         let r = floats(&record["range"].values)?;
         let v = floats(&record["doppler"].values)?;
@@ -70,11 +83,43 @@ fn main() -> Result<()> {
             .zip(&v)
             .map(|((&t, &r), &v)| (t, r as f64, v as f64))
             .collect();
-        if pansy_meteor_consensus::publication::duplicates_existing_track(&proposal, &seen) {
+        let primary_duplicate =
+            pansy_meteor_consensus::publication::duplicates_existing_track(&proposal, &seen);
+        let (new_encounter, record_key) = if persistent {
+            let phase = g.dataset("receiver_phase_iq")?.read_raw::<f32>()?;
+            let beam = g.dataset("beam")?.read_raw::<i32>()?;
+            ensure!(
+                phase.len() == t.len() * 14 && beam.len() == t.len(),
+                "encounter phase shape"
+            );
+            let support: Vec<_> = (0..t.len())
+                .map(|i| EchoPoint {
+                    t: t[i],
+                    r: r[i] as f64,
+                    v: v[i] as f64,
+                    beam: beam[i] as u8,
+                    phase: phase[i * 14..(i + 1) * 14].try_into().unwrap(),
+                })
+                .collect();
+            book.observe(&support)
+        } else {
+            (true, t[0])
+        };
+        if primary_duplicate || !new_encounter {
             duplicate += 1;
             continue;
         }
         let dst = out.create_group(&format!("retained_{kept}"))?;
+        dst.new_attr::<u64>()
+            .create("record_key")?
+            .write_scalar(&record_key)?;
+        if persistent {
+            book.tracks
+                .iter_mut()
+                .find(|e| e.id == record_key)
+                .unwrap()
+                .published = true;
+        }
         dst.new_dataset_builder().with_data(&t).create("tx_idx")?;
         for name in ["range", "doppler", "snr"] {
             dst.new_dataset_builder()
@@ -87,13 +132,18 @@ fn main() -> Result<()> {
         dst.new_dataset_builder()
             .with_data(&g.dataset("xhat")?.read_raw::<f64>()?)
             .create("xhat")?;
-        seen.extend(
-            t.into_iter()
-                .zip(r)
-                .zip(v)
-                .map(|((t, r), v)| (t, r as f64, v as f64)),
-        );
+        if !persistent {
+            seen.extend(
+                t.into_iter()
+                    .zip(r)
+                    .zip(v)
+                    .map(|((t, r), v)| (t, r as f64, v as f64)),
+            );
+        }
         kept += 1;
+    }
+    if persistent {
+        book.save(Path::new(&a[8]))?;
     }
     println!("MERGE retained={kept} duplicate_tracks={duplicate}");
     Ok(())

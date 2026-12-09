@@ -19,6 +19,7 @@ struct Input {
     gain: Vec<f32>,
     phase: Vec<Vec<f32>>,
     saved: Option<(Vec<f32>, Vec<f32>, Vec<f32>)>,
+    saved_valid: Vec<bool>,
 }
 fn complex(values: Vec<f32>) -> Vec<Complex32> {
     values
@@ -65,6 +66,16 @@ fn load(path: &Path) -> Result<Input> {
         f.dataset("saved_doppler_m_s")?.read_raw::<f32>()?,
         f.dataset("saved_snr_linear")?.read_raw::<f32>()?,
     ));
+    let saved_valid = if f.link_exists("saved_peak_valid") {
+        f.dataset("saved_peak_valid")?
+            .read_raw::<u8>()?
+            .into_iter()
+            .map(|v| v != 0)
+            .collect()
+    } else {
+        vec![true; n]
+    };
+    ensure!(saved_valid.len() == n, "saved-peak validity shape");
     ensure!(
         saved
             .as_ref()
@@ -79,6 +90,7 @@ fn load(path: &Path) -> Result<Input> {
         gain,
         phase,
         saved,
+        saved_valid,
     })
 }
 fn synthetic() -> Input {
@@ -121,6 +133,7 @@ fn synthetic() -> Input {
         gain: vec![1.; 7],
         phase: vec![vec![0.; 7]; 5],
         saved: None,
+        saved_valid: vec![false; n],
     }
 }
 fn signature(peak: &Peak, phase: &[f32]) -> [f32; 14] {
@@ -281,6 +294,7 @@ fn run(mut input: Input, output: &Path, inject: f32, save_rti: bool) -> Result<(
     let mut skipped = 0;
     let mut floors = vec![];
     let mut peak_powers = vec![];
+    let mut compared = vec![];
     for p in 0..input.samples.len() {
         let tx = &input.tx[p * TXLEN..(p + 1) * TXLEN];
         let rx = &mut input.rx[p * CHANNELS * IPP..(p + 1) * CHANNELS * IPP];
@@ -326,7 +340,7 @@ fn run(mut input: Input, output: &Path, inject: f32, save_rti: bool) -> Result<(
         floors.push(plain.median_power);
         peak_powers.push((peak.excess_over_median + 1.) * plain.median_power);
         if let Some((r, v, s)) = &input.saved {
-            if inject == 0. {
+            if inject == 0. && input.saved_valid[p] {
                 if (point.range_km - r[p] as f64).abs() > 0.001
                     || (point.radial_velocity_km_s * 1000. - v[p] as f64).abs() > 1.
                 {
@@ -336,6 +350,7 @@ fn run(mut input: Input, output: &Path, inject: f32, save_rti: bool) -> Result<(
                 point.snr_linear = s[p] as f64;
             }
         }
+        compared.push(input.saved.is_some() && input.saved_valid[p]);
         let sig = signature(&peak, cal);
         original.push(point);
         original_phase.push(sig);
@@ -385,9 +400,12 @@ fn run(mut input: Input, output: &Path, inject: f32, save_rti: bool) -> Result<(
         mismatches == 0,
         "unmodified MF disagrees with saved range/Doppler at {mismatches} pulses"
     );
-    if input.saved.is_none() || inject > 0. {
+    if input.saved.is_none() || inject > 0. || compared.iter().any(|v| !*v) {
         // Production uses a median over each twenty-pulse batch, not per pulse.
         for i in 0..original.len() {
+            if compared[i] && inject == 0. {
+                continue;
+            }
             let lo = i / 20 * 20;
             let hi = (lo + 20).min(floors.len());
             original[i].snr_linear = (peak_powers[i] / median(&floors[lo..hi]) - 1.) as f64;
@@ -402,6 +420,7 @@ fn run(mut input: Input, output: &Path, inject: f32, save_rti: bool) -> Result<(
     }
     if input.saved.is_some() && inject == 0. && skipped == 0 {
         let max_error = (0..original.len())
+            .filter(|&i| compared[i])
             .map(|i| {
                 let lo = i / 20 * 20;
                 let hi = (lo + 20).min(floors.len());
@@ -493,6 +512,10 @@ fn run(mut input: Input, output: &Path, inject: f32, save_rti: bool) -> Result<(
         ("saved_peak_mismatches", mismatches),
         ("skipped_tx_pulses", skipped),
         ("input_pulses", input.samples.len() as u64),
+        (
+            "saved_peak_comparison_pulses",
+            compared.iter().filter(|&&v| v).count() as u64,
+        ),
     ] {
         file.new_attr::<u64>().create(name)?.write_scalar(&value)?;
     }

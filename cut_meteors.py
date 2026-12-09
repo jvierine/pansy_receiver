@@ -146,7 +146,9 @@ def cut_raw_voltage(i0,i1,rmodel,n_pad=100000,beams=[0],rx_ch=["ch000","ch001","
 
 
 
-def cut_block(checkpoint=None, grouping_checkpoint=None, *, short_arc_trial=False):
+def cut_block(checkpoint=None, grouping_checkpoint=None, *, short_arc_trial=None):
+    if short_arc_trial is None:
+        short_arc_trial = os.environ.get('PANSY_SENSITIVE_PROFILE') == 'radial_v3'
 
     os.makedirs(pc.cut_metadata_dir,exist_ok=True)
 

@@ -18,6 +18,7 @@ def main():
     p.add_argument('--mf', default='/media/analysis/metadata/mf')
     p.add_argument('--start', type=int)
     p.add_argument('--seconds', type=float, default=1.)
+    p.add_argument('--native-index',type=Path,help='independently recognized raw TX cycle index for coverage validation')
     a = p.parse_args()
     if not 0 < a.seconds <= 1.:
         p.error('bounded replay accepts at most one second')
@@ -29,6 +30,14 @@ def main():
     with open('/tmp/pansy_mf_metadata.lock', 'a') as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
         records = md.read(start, end-32000, fields)
+    known=set(records)
+    if a.native_index:
+        with h5py.File(a.native_index) as index:
+            keys=index['native_start_sample'][:]
+        for key in keys:
+            key=int(key)
+            if not start<=key<=end-32000 or any(abs(key-int(k))<=3 for k in records):continue
+            records[key]=dict(tx_idxs=[key+i*1600 for i in range(20)],beam_pos_idx=list(range(20)),max_range=[float('nan')]*20,max_dopvel=[float('nan')]*20,max_snr=[float('nan')]*20)
     if not records:
         print('Waiting: no completed MF batches in requested window', flush=True)
         raise SystemExit(75)
@@ -40,6 +49,8 @@ def main():
         out.attrs['offline_only'] = 1
         out.attrs['source_raw'] = str(a.raw)
         out.attrs['source_mf'] = str(a.mf)
+        if a.native_index:out.attrs['source_mode_index']=str(a.native_index)
+        out.create_dataset('saved_peak_valid',data=[int(key in known) for key in sorted(records) for _ in range(20)],dtype='u1')
         rx = out.create_dataset('rx_iq', (n,7,1600,2), dtype='f4')
         tx = out.create_dataset('tx_iq', (n,132,2), dtype='f4')
         for name, dtype in [('sample_idx','u8'),('beam_position','i4'),('saved_range_km','f4'),

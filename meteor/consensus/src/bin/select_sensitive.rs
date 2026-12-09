@@ -188,6 +188,11 @@ fn main() -> Result<()> {
                 .with_data(&ids.iter().map(|&i| beams[i] as i32).collect::<Vec<_>>())
                 .create("beam")?;
             payload
+                .new_dataset::<f32>()
+                .shape([ids.len(), 14])
+                .create("receiver_phase_iq")?
+                .write_raw(&ids.iter().flat_map(|&i| phase[i]).collect::<Vec<_>>())?;
+            payload
                 .new_dataset_builder()
                 .with_data(&pansy_meteor_consensus::publication::legacy_model(
                     &c.track, &points,

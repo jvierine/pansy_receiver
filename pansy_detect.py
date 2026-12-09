@@ -138,6 +138,11 @@ def find_m_mode_start(d,
                       i1=None,
                       ch="ch007", # channel 007 is the transmit sample
                       debug=False):
+    import os
+    if os.environ.get('PANSY_MODE_BACKEND')=='rust':
+        from meteor_mode import starts
+        bounds=d.get_bounds(ch)
+        return starts(d,bounds[0] if i0 is None else i0,bounds[1]-32000 if i1 is None else i1,ch)
     # look for AA, which happens at the end of the cycle!
     # use the fact that the cross-correlation AB is zero
     # where AA maximizes

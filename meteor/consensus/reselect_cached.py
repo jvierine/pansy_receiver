@@ -20,6 +20,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cache', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--radial-v3',action='store_true')
     args = parser.parse_args()
     cache, output = args.cache.resolve(), args.output.resolve()
     if output.exists() or output == Path(pc.metadata_dir if hasattr(pc, 'metadata_dir') else '/media/analysis/metadata') or Path('/media/analysis/metadata') in output.parents:
@@ -35,6 +36,7 @@ def main():
     with h5py.File(output/'comparison_manifest.h5', 'r+') as h:
         h.attrs['cached_raw_replay_root'] = str(cache)
         h.attrs['short_arc_trial'] = True
+        h.attrs['radial_v3'] = args.radial_v3
         h.attrs['selection_source_git_commit'] = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
         h.attrs['selection_binary_checksums'] = (binaries/'DETECTION_SHA256SUMS').read_text()
     detections = output/'detections'
@@ -51,12 +53,14 @@ def main():
         selected, merged = evidence/f'{stem}-selection.h5', evidence/f'{stem}-published.h5'
         (evidence/candidate.name).symlink_to(candidate)
         block_start = int(candidate.name.split('-')[1])
-        subprocess.run([str(binaries/'select_sensitive-x86_64'), str(candidate), str(selected), '--short-arc-trial'], check=True, timeout=180)
-        subprocess.run([str(binaries/'merge_sensitive-x86_64'), str(selected), str(detections), str(block_start), str(block_start+10_000_000), str(merged)], check=True, timeout=180)
+        subprocess.run([str(binaries/'select_sensitive-x86_64'), str(candidate), str(selected), '--short-arc-trial',*(['--radial-only'] if args.radial_v3 else [])], check=True, timeout=180)
+        next_state=output/'encounters-next.h5'
+        subprocess.run([str(binaries/'merge_sensitive-x86_64'), str(selected), str(detections), str(block_start), str(block_start+10_000_000), str(merged),*(['--encounters',str(output/'encounters.h5'),'--next-state',str(next_state)] if args.radial_v3 else [])], check=True, timeout=180)
         with h5py.File(merged) as h:
             for group in h.values():
                 payload = {field: group[field][()] for field in group}
-                write_complete_record(writer, detections, int(payload['tx_idx'][0]), payload)
+                write_complete_record(writer, detections, int(group.attrs.get('record_key',payload['tx_idx'][0])), payload)
+        if args.radial_v3:next_state.replace(output/'encounters.h5')
     records = StrictDigitalMetadataReader(str(detections)).read(start-1_000_000, end, fields)
     keys = sorted(set(records)-set(baseline))
     with h5py.File(output/'summary.h5', 'x') as h:

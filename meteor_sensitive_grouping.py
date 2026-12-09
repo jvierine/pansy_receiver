@@ -21,7 +21,11 @@ def execute(arguments):
     subprocess.run(["nice", "-n", "10", *[str(a) for a in arguments]], check=True, timeout=180)
 
 
-def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_root, *, exhaustive=False, unseen_trigger=False, short_arc_trial=False):
+def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_root, *, exhaustive=False, unseen_trigger=False, short_arc_trial=False, radial_v3=False):
+    radial_v3 = radial_v3 or os.environ.get('PANSY_SENSITIVE_PROFILE') == 'radial_v3'
+    if radial_v3:
+        short_arc_trial = True
+        unseen_trigger = not exhaustive
     source = Path(os.environ.get('PANSY_SENSITIVE_SOURCE_ROOT', ROOT))
     binaries = Path(os.environ.get('PANSY_SENSITIVE_BIN_DIR', source/'replay-bin'))
     audit = Path(os.environ.get('PANSY_SENSITIVE_AUDIT_ROOT', '/media/analysis/sensitive_detection'))
@@ -49,17 +53,23 @@ def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_roo
                 continue
             result.check_returncode()
             execute([binaries/'raw_sensitive-x86_64', raw, candidates])
-            execute([binaries/'select_sensitive-x86_64', candidates, selected, *(['--short-arc-trial'] if short_arc_trial else [])])
-            execute([binaries/'merge_sensitive-x86_64', selected, detection_root, start, end, merged])
+            execute([binaries/'select_sensitive-x86_64', candidates, selected, *(['--short-arc-trial'] if short_arc_trial else []), *(['--radial-only'] if radial_v3 else [])])
+            next_state=work/'encounters-next.h5'
+            execute([binaries/'merge_sensitive-x86_64', selected, detection_root, start, end, merged,
+                     *(['--encounters',audit/'encounters.h5','--next-state',next_state] if radial_v3 else [])])
             with h5py.File(merged) as h:
                 for name in h:
                     group = h[name]
                     payload = {field: group[field][()] for field in group}
-                    key = int(payload['tx_idx'][0])
+                    key = int(group.attrs.get('record_key',payload['tx_idx'][0]))
                     if write_complete_record(writer, detection_root, key, payload):
                         added += 1
                         print(f'SENSITIVE_ADDED sample={key} points={len(payload["tx_idx"])}', flush=True)
-            if exhaustive or h5_has_records(merged):
+            if radial_v3:
+                # Metadata commits precede identity-state commits. A failed or
+                # interrupted writer cannot silently mark an unwritten event done.
+                next_state.replace(audit/'encounters.h5')
+            if exhaustive or radial_v3 or h5_has_records(merged):
                 # Only compact evidence is retained; full raw input is transient.
                 for file, suffix in [(candidates, 'candidates'), (selected, 'selection'), (merged, 'published')]:
                     destination = audit/f'sensitive-{start}-{count}-{suffix}.h5'

@@ -13,11 +13,15 @@ fn main() -> Result<()> {
     };
     let epoch = h.attr("start_sample")?.read_scalar::<u64>()?;
     let original = h.dataset("indexed_start_sample")?.read_raw::<u64>()?;
-    let found: Vec<_> = pansy_meteor_consensus::mode::starts(
-        &read("tx_iq")?,
-        &read("code_a_iq")?,
-        &read("code_b_iq")?,
-    )?
+    let found: Vec<_> = (if h.link_exists("code_sequence_iq") {
+        pansy_meteor_consensus::mode::verified_starts(&read("tx_iq")?, &read("code_sequence_iq")?)?
+    } else {
+        pansy_meteor_consensus::mode::starts(
+            &read("tx_iq")?,
+            &read("code_a_iq")?,
+            &read("code_b_iq")?,
+        )?
+    })
     .into_iter()
     .map(|t| epoch + t as u64)
     .collect();
@@ -27,6 +31,9 @@ fn main() -> Result<()> {
         .copied()
         .collect();
     let out = hdf5::File::create(&args[1])?;
+    out.new_attr::<u8>()
+        .create("full_twenty_pulse_verification")?
+        .write_scalar(&u8::from(h.link_exists("code_sequence_iq")))?;
     out.new_dataset_builder()
         .with_data(&found)
         .create("native_start_sample")?;

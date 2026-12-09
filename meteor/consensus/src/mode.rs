@@ -24,6 +24,17 @@ pub fn starts(z: &[Complex32], a: &[Complex32], b: &[Complex32]) -> Result<Vec<u
         .filter(|(_, v)| v.norm_sqr() > 0.01)
         .map(|(i, _)| i)
         .collect();
+    ensure!(!active.is_empty(), "empty TX code support");
+    let mut runs = vec![];
+    let (mut begin, mut last) = (active[0], active[0]);
+    for &k in &active[1..] {
+        if k != last + 1 {
+            runs.push((begin, last + 1));
+            begin = k;
+        }
+        last = k;
+    }
+    runs.push((begin, last + 1));
     let mut found = vec![];
     for base in (0..z.len().saturating_sub(3200)).step_by(HOP) {
         let count = (z.len() - base).min(N);
@@ -36,12 +47,18 @@ pub fn starts(z: &[Complex32], a: &[Complex32], b: &[Complex32]) -> Result<Vec<u
         inverse.process(&mut cb);
         let valid = HOP.min(count - 3200);
         let mut scored = vec![0.; valid];
+        let mut prefix = vec![0f64; count + 1];
+        for i in 0..count {
+            prefix[i + 1] = prefix[i] + z[base + i].norm_sqr() as f64;
+        }
         for i in 0..valid {
             // Both code pairs use the same on-pulse support; off-pulse power
             // never normalizes TX.
-            let power: f64 = active
+            let power: f64 = runs
                 .iter()
-                .map(|&k| (z[base + i + k].norm_sqr() + z[base + i + 1600 + k].norm_sqr()) as f64)
+                .map(|&(lo, hi)| {
+                    prefix[i + hi] - prefix[i + lo] + prefix[i + 1600 + hi] - prefix[i + 1600 + lo]
+                })
                 .sum();
             scored[i] =
                 ((ca[i].norm_sqr() - cb[i].norm_sqr()) as f64 / (N as f64).powi(2)) / (power + 1.);
@@ -69,6 +86,98 @@ pub fn starts(z: &[Complex32], a: &[Complex32], b: &[Complex32]) -> Result<Vec<u
     found.sort_unstable();
     found.dedup();
     Ok(found)
+}
+
+/// Verify the complete twenty-pulse code pattern, not only its AA boundary.
+pub fn verified_starts(z: &[Complex32], codes: &[Complex32]) -> Result<Vec<usize>> {
+    ensure!(codes.len() == 32000, "twenty-pulse TX code shape");
+    Ok(starts(z, &codes[..1600], &codes[1600..3200])?
+        .into_iter()
+        .filter(|&t| {
+            if t + 32000 > z.len() {
+                return false;
+            }
+            (0..20).all(|pulse| {
+                let (mut re, mut im, mut power, mut energy) = (0f64, 0f64, 0f64, 0f64);
+                for k in 0..1600 {
+                    let c = codes[pulse * 1600 + k];
+                    if c.norm_sqr() < 0.01 {
+                        continue;
+                    }
+                    let v = z[t + pulse * 1600 + k];
+                    let p = v * c.conj();
+                    re += p.re as f64;
+                    im += p.im as f64;
+                    power += v.norm_sqr() as f64;
+                    energy += c.norm_sqr() as f64;
+                }
+                power > 1e9 && (re * re + im * im) / (power * energy).max(1.) >= 0.7
+            })
+        })
+        .collect())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pansy_m_mode_starts_v2(
+    z: *const Complex32,
+    n: usize,
+    codes: *const Complex32,
+    out: *mut u64,
+    capacity: usize,
+) -> isize {
+    if z.is_null() || codes.is_null() || out.is_null() || n > 10_100_000 || capacity > 100_000 {
+        return -1;
+    }
+    match std::panic::catch_unwind(|| {
+        let found = verified_starts(
+            std::slice::from_raw_parts(z, n),
+            std::slice::from_raw_parts(codes, 32000),
+        )?;
+        anyhow::ensure!(found.len() <= capacity, "mode output capacity");
+        for (i, t) in found.iter().enumerate() {
+            *out.add(i) = *t as u64;
+        }
+        Ok::<_, anyhow::Error>(found.len() as isize)
+    }) {
+        Ok(Ok(n)) => n,
+        _ => -2,
+    }
+}
+
+/// Bounded ABI for the existing I/O-only Python mode scanner.
+#[no_mangle]
+pub unsafe extern "C" fn pansy_m_mode_starts_v1(
+    z: *const Complex32,
+    n: usize,
+    a: *const Complex32,
+    b: *const Complex32,
+    out: *mut u64,
+    capacity: usize,
+) -> isize {
+    if z.is_null()
+        || a.is_null()
+        || b.is_null()
+        || out.is_null()
+        || n > 10_100_000
+        || capacity > 100_000
+    {
+        return -1;
+    }
+    match std::panic::catch_unwind(|| {
+        let found = starts(
+            std::slice::from_raw_parts(z, n),
+            std::slice::from_raw_parts(a, 1600),
+            std::slice::from_raw_parts(b, 1600),
+        )?;
+        anyhow::ensure!(found.len() <= capacity, "mode output capacity");
+        for (i, t) in found.iter().enumerate() {
+            *out.add(i) = *t as u64;
+        }
+        Ok::<_, anyhow::Error>(found.len() as isize)
+    }) {
+        Ok(Ok(n)) => n,
+        _ => -2,
+    }
 }
 
 #[cfg(test)]
