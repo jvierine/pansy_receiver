@@ -24,6 +24,7 @@ def main():
     p.add_argument('--start', required=True, type=int, help='UTC Unix seconds')
     p.add_argument('--seconds', type=int, default=300)
     p.add_argument('--output', type=Path, required=True)
+    p.add_argument('--exhaustive', action='store_true', help='offline raw replay of every acquired interval, bypassing the live trigger')
     a = p.parse_args()
     if a.start % 10 or not 0 < a.seconds <= 300 or a.seconds % 10:
         p.error('use ten-second aligned windows, at most five minutes')
@@ -44,13 +45,14 @@ def main():
     os.environ['PANSY_SENSITIVE_AUDIT_ROOT'] = str(root/'evidence')
     for i0 in range(start, end, 10_000_000):
         _, t, r, v, s, _ = cluster_mf.read_mf_output(mf, i0-1_032_000, i0+10_000_000, snr_threshold=2)
-        supplement(t, r, v, s, i0, i0+10_000_000, writer, detections)
+        supplement(t, r, v, s, i0, i0+10_000_000, writer, detections, exhaustive=a.exhaustive)
     reader = StrictDigitalMetadataReader(str(detections))
     records = reader.read(start-1_000_000, end, fields)
     new_keys = sorted(set(records)-set(baseline))
     with h5py.File(root/'summary.h5', 'x') as h:
         h['new_detection_keys'] = new_keys
         h.attrs['baseline_records'] = len(baseline)
+        h.attrs['exhaustive_replay'] = a.exhaustive
     print(f'VALIDATION_DETECTIONS baseline={len(baseline)} new={len(new_keys)} keys={new_keys}', flush=True)
     if not new_keys:
         raise RuntimeError('no newly recovered tracks; improvement not established')

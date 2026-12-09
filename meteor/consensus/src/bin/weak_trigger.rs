@@ -27,7 +27,9 @@ fn indices(v: &Numeric) -> Result<Vec<u64>> {
     }
 }
 fn main() -> Result<()> {
-    let a: Vec<_> = std::env::args().skip(1).collect();
+    let mut a: Vec<_> = std::env::args().skip(1).collect();
+    let exhaustive = a.iter().any(|s| s == "--exhaustive");
+    a.retain(|s| s != "--exhaustive");
     let begin = std::time::Instant::now();
     ensure!(
         a.len() == 2 || (a.len() == 5 && a[0] == "--mf"),
@@ -103,7 +105,11 @@ fn main() -> Result<()> {
             })
             .collect();
     }
-    let epochs = pansy_meteor_consensus::trigger::replay_windows(&p)?;
+    let epochs = if exhaustive {
+        pansy_meteor_consensus::trigger::exhaustive_windows(&p)
+    } else {
+        pansy_meteor_consensus::trigger::replay_windows(&p)?
+    };
     let out = hdf5::File::create(a.last().unwrap())?;
     out.new_dataset_builder()
         .with_data(&epochs)

@@ -21,7 +21,7 @@ def execute(arguments):
     subprocess.run(["nice", "-n", "10", *[str(a) for a in arguments]], check=True, timeout=180)
 
 
-def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_root):
+def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_root, *, exhaustive=False):
     source = Path(os.environ.get('PANSY_SENSITIVE_SOURCE_ROOT', ROOT))
     binaries = Path(os.environ.get('PANSY_SENSITIVE_BIN_DIR', source/'replay-bin'))
     audit = Path(os.environ.get('PANSY_SENSITIVE_AUDIT_ROOT', '/media/analysis/sensitive_detection'))
@@ -34,7 +34,7 @@ def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_roo
             for name, values in [('sample_idx', samples), ('range_km', ranges),
                                  ('doppler_m_s', dopplers), ('snr_linear', snr)]:
                 h.create_dataset(name, data=values)
-        execute([binaries/'weak_trigger-x86_64', work/'observations.h5', work/'triggers.h5'])
+        execute([binaries/'weak_trigger-x86_64', work/'observations.h5', work/'triggers.h5', *(['--exhaustive'] if exhaustive else [])])
         with h5py.File(work/'triggers.h5') as h:
             windows = list(h['replay_start_sample_idx'][:])
         for count, window in enumerate(windows):
@@ -44,6 +44,9 @@ def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_roo
             merged = work/f'merged-{count}.h5'
             result = subprocess.run([sys.executable, str(source/'meteor/consensus/export_raw_replay.py'),
                                      str(raw), '--start', str(int(window))], timeout=90)
+            if exhaustive and result.returncode == 75:
+                print(f'AUDIT_NO_COMPLETE_BATCH start={int(window)}', flush=True)
+                continue
             result.check_returncode()
             execute([binaries/'raw_sensitive-x86_64', raw, candidates])
             execute([binaries/'select_sensitive-x86_64', candidates, selected])
@@ -56,7 +59,7 @@ def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_roo
                     if write_complete_record(writer, detection_root, key, payload):
                         added += 1
                         print(f'SENSITIVE_ADDED sample={key} points={len(payload["tx_idx"])}', flush=True)
-            if h5_has_records(merged):
+            if exhaustive or h5_has_records(merged):
                 # Only compact evidence is retained; full raw input is transient.
                 for file, suffix in [(candidates, 'candidates'), (selected, 'selection'), (merged, 'published')]:
                     destination = audit/f'sensitive-{start}-{count}-{suffix}.h5'

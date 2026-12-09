@@ -32,3 +32,18 @@ fn strong_tracks_are_left_to_existing_pipeline() {
     }
     assert!(replay_windows(&p).unwrap().is_empty());
 }
+
+#[test]
+fn completeness_audit_does_not_inherit_live_trigger_blind_spots() {
+    let mut p = points(true);
+    for point in &mut p {
+        point.radial_velocity_km_s = 0.;
+        point.snr_linear = 30.;
+    }
+    assert!(replay_windows(&p).unwrap().is_empty());
+    let windows = pansy_meteor_consensus::trigger::exhaustive_windows(&p);
+    assert!(!windows.is_empty());
+    assert!(p.iter().all(|point| windows
+        .iter()
+        .any(|&start| (start..start + 1_000_000).contains(&point.sample_idx))));
+}
