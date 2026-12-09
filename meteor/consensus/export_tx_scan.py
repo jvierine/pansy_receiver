@@ -19,7 +19,7 @@ if not 0<a.seconds<=10: p.error('bounded TX export: at most ten seconds')
 stop=a.start+int(a.seconds*1e6)
 reader=digital_rf.DigitalRFReader('/media/archive')
 tx=reader.read_vector_1d(a.start,stop-a.start,'ch007')
-rows=StrictDigitalMetadataReader('/media/analysis/metadata/tx').read(a.start,stop,'id')
+rows=StrictDigitalMetadataReader('/media/analysis/metadata/tx').read(a.start,stop,['id'])
 codes=pansy_modes.get_vector(pansy_modes.get_m_mode(),ncodes=2)
 with h5py.File(a.output,'x') as h:
     h.attrs['start_sample']=a.start

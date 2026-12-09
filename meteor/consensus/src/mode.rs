@@ -37,8 +37,8 @@ pub fn starts(z: &[Complex32], a: &[Complex32], b: &[Complex32]) -> Result<Vec<u
         let valid = HOP.min(count - 3200);
         let mut scored = vec![0.; valid];
         for i in 0..valid {
-            // Prefix-window powers avoid another FFT. Both code pairs use
-            // the same on-pulse support; off-pulse power never normalizes TX.
+            // Both code pairs use the same on-pulse support; off-pulse power
+            // never normalizes TX.
             let power: f64 = active
                 .iter()
                 .map(|&k| (z[base + i + k].norm_sqr() + z[base + i + 1600 + k].norm_sqr()) as f64)
