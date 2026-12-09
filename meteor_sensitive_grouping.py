@@ -41,13 +41,18 @@ def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_roo
         execute([binaries/'weak_trigger-x86_64', work/'observations.h5', work/'triggers.h5', *(['--exhaustive'] if exhaustive else []), *(['--unseen-metadata', str(detection_root)] if unseen_trigger else [])])
         with h5py.File(work/'triggers.h5') as h:
             windows = list(h['replay_start_sample_idx'][:])
+        if exhaustive and radial_v3:
+            # Schedule raw time independently of retained MF peaks, including
+            # quiet intervals and missing legacy mode-index entries.
+            windows=list(range(start-800_000,end,800_000))
         for count, window in enumerate(windows):
             raw = work/f'raw-{count}.h5'
             candidates = work/f'candidates-{count}.h5'
             selected = work/f'selected-{count}.h5'
             merged = work/f'merged-{count}.h5'
             result = subprocess.run([sys.executable, str(source/'meteor/consensus/export_raw_replay.py'),
-                                     str(raw), '--start', str(int(window))], timeout=90)
+                                     str(raw), '--start', str(int(window)),
+                                     *(['--independent-mode'] if radial_v3 else [])], timeout=90)
             if exhaustive and result.returncode == 75:
                 print(f'AUDIT_NO_COMPLETE_BATCH start={int(window)}', flush=True)
                 continue
