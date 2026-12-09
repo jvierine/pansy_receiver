@@ -214,4 +214,31 @@ mod tests {
         }
         assert_eq!(starts(&z, &a, &b).unwrap(), expected);
     }
+    #[test]
+    fn complete_code_verification_rejects_corrupt_cycles_and_quiet_data() {
+        let classes = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0];
+        let mut codes = vec![Complex32::new(0., 0.); 32000];
+        for pulse in 0..20 {
+            for k in 0..128 {
+                codes[pulse * 1600 + k] = Complex32::new(
+                    if classes[pulse] == 0 || k % 2 == 0 {
+                        1.
+                    } else {
+                        -1.
+                    },
+                    0.,
+                );
+            }
+        }
+        let mut z = vec![Complex32::new(0., 0.); 140000];
+        assert!(verified_starts(&z, &codes).unwrap().is_empty());
+        for cycle in 0..4 {
+            for k in 0..32000 {
+                z[1000 + cycle * 32000 + k] = codes[k] * 10000.;
+            }
+        }
+        assert_eq!(verified_starts(&z, &codes).unwrap(), [1000, 33000, 65000]);
+        z[33000 + 8 * 1600..33000 + 8 * 1600 + 128].fill(Complex32::new(0., 0.));
+        assert_eq!(verified_starts(&z, &codes).unwrap(), [1000, 65000]);
+    }
 }

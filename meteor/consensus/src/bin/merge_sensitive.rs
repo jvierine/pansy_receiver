@@ -85,7 +85,7 @@ fn main() -> Result<()> {
             .collect();
         let primary_duplicate =
             pansy_meteor_consensus::publication::duplicates_existing_track(&proposal, &seen);
-        let (new_encounter, record_key) = if persistent {
+        let (new_encounter, mut record_key) = if persistent {
             let phase = g.dataset("receiver_phase_iq")?.read_raw::<f32>()?;
             let beam = g.dataset("beam")?.read_raw::<i32>()?;
             ensure!(
@@ -108,6 +108,22 @@ fn main() -> Result<()> {
         if primary_duplicate || !new_encounter {
             duplicate += 1;
             continue;
+        }
+        if persistent {
+            let prior_key = record_key;
+            while old.contains_key(&record_key)
+                || book
+                    .tracks
+                    .iter()
+                    .any(|e| e.id != prior_key && e.id == record_key)
+            {
+                record_key += 1;
+            }
+            book.tracks
+                .iter_mut()
+                .find(|e| e.id == prior_key)
+                .unwrap()
+                .id = record_key;
         }
         let dst = out.create_group(&format!("retained_{kept}"))?;
         dst.new_attr::<u64>()
