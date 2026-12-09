@@ -100,7 +100,7 @@ fn main() -> Result<()> {
         }
     }
     let count: u32 = coverage.iter().flatten().sum();
-    let packet = json!({"schema":"pansy_detection_search_overview_v1","epoch_unix_s":start/1_000_000,"end_unix_s":end/1_000_000,"x":(0..=nt).map(|i|i as f64/36000.).collect::<Vec<_>>(),"y":(0..=nr).map(|i|59.85+i as f64*0.3).collect::<Vec<_>>(),"beams":beams,"published_tracks":tracks,"represented_pulses":count,"rejected_tx_batches":rejected_tx_batches,"time_bin_seconds":0.1,"range_bin_km":0.3,"display_floor_db":5});
+    let packet = json!({"schema":"pansy_detection_search_overview_v1","epoch_unix_s":start/1_000_000,"end_unix_s":end/1_000_000,"x":(0..=nt).map(|i|i as f64/36000.).collect::<Vec<_>>(),"y":(0..=nr).map(|i|60.+i as f64*0.3).collect::<Vec<_>>(),"beams":beams,"published_tracks":tracks,"represented_pulses":count,"rejected_tx_batches":rejected_tx_batches,"time_bin_seconds":0.1,"range_bin_km":0.3,"display_floor_db":5});
     let temporary = Path::new(&a[2]).with_extension(format!("{}.partial", std::process::id()));
     std::fs::write(&temporary, serde_json::to_vec(&packet)?)?;
     std::fs::rename(temporary, &a[2])?;
