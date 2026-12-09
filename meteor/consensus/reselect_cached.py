@@ -70,6 +70,15 @@ def main():
     write_progress(output/'grouping-progress.h5', end+2_000_000)
     os.environ['PANSY_SENSITIVE_DETECTION'] = '1'
     cut_meteors.cut_block(checkpoint=output/'cut-progress.h5', grouping_checkpoint=output/'grouping-progress.h5', short_arc_trial=True)
+    cuts = StrictDigitalMetadataReader(str(output/'cut')).read(start-1_000_000, end, ['c_tx_idx'])
+    available = [key in cuts for key in keys]
+    with h5py.File(output/'summary.h5', 'r+') as h:
+        h['new_detection_has_cut'] = available
+        h['cut_record_keys'] = sorted(cuts)
+        h.attrs['all_new_detections_have_cuts'] = all(available)
+    if not all(available):
+        raise RuntimeError('trial has detections without downstream voltage cuts')
+    print(f'CACHED_TRIAL_CUTS new_records={len(keys)} all_available={all(available)}', flush=True)
 
 
 if __name__ == '__main__':

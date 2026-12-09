@@ -602,3 +602,15 @@ whether the established stream actually contains a moving proposal rather than
 assuming bright proposals are already covered. It lowers the radial trigger
 gate to 3 km/s but still requires resolved range motion, so it does not establish
 coverage of transverse meteors. Use `--exhaustive` when auditing trigger misses.
+
+The frozen-cache comparison completed all 127 frames: the trial has ten
+additional records relative to the 18 established records, versus five for
+the default exhaustive supplement. All ten have isolated voltage cuts,
+including the three short proposals above. Overlapping accepted components
+are not independent meteors: default/trial counts are 6/14 nonbaseline
+components. Stationary-compatible and phase-inconsistent component counts
+remain 180 and 25. The trial used 24.273 CPU seconds and a 445.1 MiB memory
+peak including isolated cutting. These are development results on the tuning
+interval, not a measured recall gain or authorization for adoption. The two
+other newly retained short candidates at 00:32:43.443 and 00:32:49.008 UTC
+and existing angular candidates especially need false-positive review.
