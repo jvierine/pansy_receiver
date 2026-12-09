@@ -20,7 +20,7 @@ def publish(root, output, destination):
         # Packet arithmetic and reductions were completed by Rust. This bridge
         # reads only metadata and transfers completed, noninjected display files.
         with file.open() as source: packet=json.load(source)
-        if not packet.get('pipeline_finalized'):
+        if not packet.get('pipeline_finalized') or packet.get('display_encoding_version')!=2:
             key=file.stem[6:]
             subprocess.run([str(binary),str(file.parent/f'sensitive-{key}-candidates.h5'),str(file.parent/f'sensitive-{key}-selection.h5'),str(file),'--metadata','/media/analysis/metadata'],check=True,timeout=30)
             with file.open() as source:packet=json.load(source)
@@ -29,6 +29,11 @@ def publish(root, output, destination):
     previous=output/'published-state.json'
     done=json.loads(previous.read_text()) if previous.exists() else {}
     if isinstance(done,list):done={name:0 for name in done}
+    pending=output/'pending-upload.json'
+    if pending.exists():
+        name=json.loads(pending.read_text())['file']
+        unfinished=list(root.glob(f'20??????/{name}'))
+        if unfinished:files=unfinished+[file for file in files if file.name!=name]
     started=time.monotonic()
     uploaded=0
     for file in files:
@@ -37,9 +42,15 @@ def publish(root, output, destination):
         if uploaded>=1 or time.monotonic()-started>120:break
         stamp=file.stat().st_mtime_ns
         if done.get(file.name)!=stamp:
-            subprocess.run(['rsync','-az','--bwlimit=1','--timeout=90',str(file),destination],check=True,timeout=180)
+            pending.write_text(json.dumps({'file':file.name}))
+            try:
+                subprocess.run(['rsync','-az','--partial','--partial-dir=.pansy-partial','--bwlimit=1','--timeout=90',str(file),destination],check=True,timeout=240)
+            except subprocess.SubprocessError as error:
+                print('Diagnostic transfer retained for retry:',error,flush=True)
+                break
             done[file.name]=stamp
             uploaded+=1
+            pending.unlink(missing_ok=True)
             temporary=previous.with_suffix('.partial')
             temporary.write_text(json.dumps(done))
             temporary.replace(previous)

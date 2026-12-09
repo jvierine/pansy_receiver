@@ -160,7 +160,7 @@ fn main() -> Result<()> {
         let cells: Vec<_> = image
             .into_iter()
             .map(|((row, col), (v, w))| {
-                json!([col, row, (v * 10.).round() / 10., (w * 10.).round() / 10.])
+                json!([col, row, (v as f64 * 10.).round() / 10., (w as f64 * 10.).round() / 10.])
             })
             .collect();
         panels.push(json!({"beam":beam,"coverage":coverage,"cells":cells}));
@@ -254,7 +254,7 @@ fn main() -> Result<()> {
         .filter(|p| !p.is_empty())
         .collect();
     let packet = json!({"schema":"pansy_detection_diagnostics_v1","epoch_unix_s":epoch/1_000_000,"x":x,"y":y,"beams":panels,"proposals":proposals,"published_tracks":overlays,"gaps":gaps,"represented_pulses":t.len(),"represented_seconds":t.len() as f64*0.0016,"span_seconds":(t[t.len()-1]+1600-t[0]) as f64/1e6,"algorithm":algorithm,"background_limits_db":[5,20],"display_floor_db":5,"controls_included":false,
-        "grouping_completed":grouped,"cutting_completed":cut_done,"fitting_completed":fit_done,"metadata_errors":metadata_errors,"pipeline_finalized":grouped&&cut_done&&fit_done&&metadata_errors.is_empty()});
+        "display_encoding_version":2,"grouping_completed":grouped,"cutting_completed":cut_done,"fitting_completed":fit_done,"metadata_errors":metadata_errors,"pipeline_finalized":grouped&&cut_done&&fit_done&&metadata_errors.is_empty()});
     let temporary = Path::new(&a[2]).with_extension(format!("{}.partial", std::process::id()));
     std::fs::write(&temporary, serde_json::to_vec(&packet)?)?;
     std::fs::rename(temporary, &a[2])?;

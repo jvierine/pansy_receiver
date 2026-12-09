@@ -11,5 +11,5 @@ ExecStart=__PANSY_RECEIVER_REPO__/receiver/scripts/pansy_processing_service.sh p
 CPUQuota=25%
 Nice=19
 MemoryMax=256M
-TimeoutStartSec=300
+TimeoutStartSec=600
 NoNewPrivileges=true

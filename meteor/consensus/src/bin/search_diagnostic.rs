@@ -80,7 +80,7 @@ fn main() -> Result<()> {
             }
         }
     }
-    let beams:Vec<_>=(0..5).map(|b|json!({"beam":b,"coverage":coverage[b],"cells":images[b].iter().map(|(&(c,r),&v)|json!([c,r,(v*10.).round()/10.])).collect::<Vec<_>>()})).collect();
+    let beams:Vec<_>=(0..5).map(|b|json!({"beam":b,"coverage":coverage[b],"cells":images[b].iter().map(|(&(c,r),&v)|json!([c,r,(v as f64*10.).round()/10.])).collect::<Vec<_>>()})).collect();
     let rows = Reader::open(root.join("detections"))?.read(
         start.saturating_sub(30_000_000)..end,
         &["tx_idx", "range", "beam"],
