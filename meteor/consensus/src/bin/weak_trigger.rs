@@ -28,6 +28,8 @@ fn indices(v: &Numeric) -> Result<Vec<u64>> {
 }
 fn main() -> Result<()> {
     let mut a: Vec<_> = std::env::args().skip(1).collect();
+    let radial_head = a.iter().any(|s| s == "--radial-head-trigger");
+    a.retain(|s| s != "--radial-head-trigger");
     let exhaustive = a.iter().any(|s| s == "--exhaustive");
     a.retain(|s| s != "--exhaustive");
     let unseen_root = if let Some(i) = a.iter().position(|s| s == "--unseen-metadata") {
@@ -136,7 +138,11 @@ fn main() -> Result<()> {
                 existing.extend(t.into_iter().zip(r).zip(v).map(|((t, r), v)| (t, r, v)));
             }
         }
-        pansy_meteor_consensus::trigger::unseen_replay_windows(&p, &existing)?
+        if radial_head {
+            pansy_meteor_consensus::trigger::radial_head_replay_windows(&p, &existing)?
+        } else {
+            pansy_meteor_consensus::trigger::unseen_replay_windows(&p, &existing)?
+        }
     } else {
         pansy_meteor_consensus::trigger::replay_windows(&p)?
     };

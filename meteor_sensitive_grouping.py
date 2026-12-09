@@ -47,7 +47,7 @@ def supplement(samples, ranges, dopplers, snr, start, end, writer, detection_roo
             for name, values in [('sample_idx', samples), ('range_km', ranges),
                                  ('doppler_m_s', dopplers), ('snr_linear', snr)]:
                 h.create_dataset(name, data=values)
-        execute([binaries/'weak_trigger-x86_64', work/'observations.h5', work/'triggers.h5', *(['--exhaustive'] if exhaustive else []), *(['--unseen-metadata', str(detection_root)] if unseen_trigger else [])])
+        execute([binaries/'weak_trigger-x86_64', work/'observations.h5', work/'triggers.h5', *(['--exhaustive'] if exhaustive else []), *(['--unseen-metadata', str(detection_root)] if unseen_trigger else []), *(['--radial-head-trigger'] if radial_v3 and not exhaustive else [])])
         with h5py.File(work/'triggers.h5') as h:
             windows = list(h['replay_start_sample_idx'][:])
         if exhaustive and radial_v3:

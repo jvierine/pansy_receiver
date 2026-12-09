@@ -97,3 +97,17 @@ fn slower_radial_motion_is_not_the_same_as_a_slow_meteor() {
             .is_empty()
     );
 }
+
+#[test]
+fn production_radial_trigger_skips_low_doppler_and_keeps_fast_heads() {
+    use pansy_meteor_consensus::trigger::radial_head_replay_windows;
+    assert_eq!(radial_head_replay_windows(&points(false), &[]).unwrap().len(), 1);
+    let mut low = points(false);
+    let epoch=low[0].sample_idx;
+    for p in &mut low {
+        p.radial_velocity_km_s=-8.;
+        p.range_km=100.-8.*(p.sample_idx-epoch) as f64/1e6;
+    }
+    assert!(radial_head_replay_windows(&low, &[]).unwrap().is_empty());
+    assert!(radial_head_replay_windows(&points(true), &[]).unwrap().is_empty());
+}

@@ -14,6 +14,12 @@ pub fn unseen_replay_windows(points: &[Point], existing: &[(u64, f64, f64)]) -> 
     replay_windows_inner(points, 3., false, existing)
 }
 
+/// Production radial-only selection accepts fitted radial speeds >=10 km/s.
+/// Avoid replaying the dense low-Doppler PMSE population for this profile.
+pub fn radial_head_replay_windows(points: &[Point], existing: &[(u64, f64, f64)]) -> Result<Vec<u64>> {
+    replay_windows_inner(points, 10., false, existing)
+}
+
 fn replay_windows_inner(
     points: &[Point],
     min_radial: f64,
