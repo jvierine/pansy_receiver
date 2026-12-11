@@ -1,10 +1,11 @@
+import {beamContours} from './meteor_beam_contours.mjs';
 import {InteractiveSeriesPlot,PlotControlGroup} from './lib/interactive_series.js?v=mobile-1';
 import {monitorHealth} from './health.mjs';
 import {zenithTemperature,fitCharts,phaseChart,rawChart,meteorCharts,rtiChart,latencyChart,detectionHistory} from './monitor_data.mjs?v=restore-2';
 const $=id=>document.getElementById(id),plots=new Map(),pending=new Map();
 let telemetry,operations,rti,chosenDay='',manifest,followLive=true;
 const cardControls=new Map();
-const plotHeight=id=>id.startsWith('raw-')?(Number(id.slice(4))<6?105:132):id==='detectionOriginal'?355:id==='meteorGround'?280:id.startsWith('meteor')?220:['rti','processing'].includes(id)?255:id==='speed'?275:300;
+const plotHeight=id=>id.startsWith('raw-')?(Number(id.slice(4))<6?105:132):['detectionOriginal','meteorPositions'].includes(id)?440:id==='meteorGround'?280:id.startsWith('meteor')?220:['rti','processing'].includes(id)?255:id==='speed'?275:300;
 let rtiRetry;
 let checkingTelemetry=false,telemetryError='';
 const utc=t=>new Date(t*1000).toISOString().replace('T',' ').slice(0,19)+' UTC';
@@ -142,7 +143,7 @@ function clock(){message('utc',utc(Date.now()/1000));freshness();renderHealth();
 // Failures in one feed must not prevent the remaining independent panels.
 let refreshing=false;
 async function refresh(){if(refreshing)return;refreshing=true;$('refresh').disabled=true;
- try{await Promise.allSettled([refreshRTI(),refreshNoise(),refreshTelemetry(),refreshOperations(),refreshHistory(),refreshDetectionDiagnostics(),refreshDetectionOverview()]);}
+ try{await Promise.allSettled([refreshRTI(),refreshNoise(),refreshTelemetry(),refreshOperations(),refreshHistory(),refreshDetectionDiagnostics(),refreshDetectionOverview(),refreshMeteorPositions()]);}
  finally{refreshing=false;$('refresh').disabled=false;if(!document.body.dataset.initialReadyMs)document.body.dataset.initialReadyMs=String(Math.round(performance.now()));}}
 $('refresh').onclick=()=>void refresh();
 void refresh();setInterval(()=>void refresh(),300_000);
@@ -156,7 +157,7 @@ async function refreshDetectionDiagnostics(){
   if(!frames.length)throw Error('No completed diagnostic samples have arrived');
   if(followLatestEcho||!frames.some(f=>f.file===detectionSelected))detectionSelected=frames[0].file;
   $('detectionFrame').replaceChildren(...frames.map(f=>{const o=document.createElement('option');o.value=f.file;o.textContent=utc(f.epoch_unix_s)+(f.recovered_event?' · supplemental example':'');o.selected=f.file===detectionSelected;return o;}));
-  await loadDetectionFrame();
+  if(isEchoView())await loadDetectionFrame();
  }catch(error){message('detectionStatus',`Detection diagnostics delayed: ${error.message}`);}
 }
 async function loadDetectionFrame(){
@@ -164,7 +165,7 @@ async function loadDetectionFrame(){
  const previous=detectionPacket?.epoch_unix_s;
  const file=detectionSelected;
  const packet=await json('detection/'+file);
- if(file!==detectionSelected)return;
+ if(file!==detectionSelected||!isEchoView())return;
  detectionPacket=packet;
  if(detectionPacket.epoch_unix_s!==previous){
   const head=detectionPacket.proposals.find(p=>p.published_match===true&&p.decision===3);
@@ -176,7 +177,7 @@ async function loadDetectionFrame(){
  await drawDetectionFrame();
 }
 async function drawDetectionFrame(){
- const d=detectionPacket;if(!d)return;
+ const d=detectionPacket;if(!d||!isEchoView())return;
  const beam=Number($('detectionBeam').value),b=d.beams.find(b=>b.beam===beam),nx=d.x.length-1,nr=d.y.length-1;
  const xlabel=`Seconds from ${utc(d.epoch_unix_s).slice(11,19)} UTC`;
  const shown=d.proposals.filter(p=>p.points.some(p=>p[2]===beam));
@@ -222,12 +223,65 @@ $('detectionFrame').onchange=()=>{
 for(const id of ['detectionBeam','detectionLayer']){
  $(id).onchange=()=>void drawDetectionFrame().catch(e=>message('detectionStatus',e.message));
 }
+const isEchoView=()=>$('detectionView').value==='echo';
+const modeCaption='Darker cells show stronger search peaks. Blue-gray marks times without valid search pulses. Each blue dot marks the middle displayed pulse of one saved detection.';
+let modePacket;
 async function refreshDetectionOverview(){
  try{
-  const d=await json('detection/overview.json');
-  const n=d.published_tracks.length;
-  const activity=d.represented_pulses?'Meteor-mode pulses recorded':'No meteor-mode pulses represented';
-  const delay=Date.now()/1000-d.end_unix_s>900?' · Search feed delayed':'';
-  message('detectionOverviewStatus',`${utc(d.epoch_unix_s)} to ${utc(d.end_unix_s).slice(11)} · ${activity} · ${n} saved detection record${n===1?'':'s'} across all beams${delay}`);
- }catch(error){message('detectionOverviewStatus',`Search activity unavailable: ${error.message}`);}
+  modePacket=await json('detection/mesomode.json');
+  await drawDetectionOverview();
+ }catch(error){message('detectionOverviewStatus',`Mesomode overview delayed: ${error.message}`);}
+}
+async function drawDetectionOverview(){
+ const d=modePacket;if(!d||isEchoView())return;
+ const selected=$('detectionOverviewBeam').value;
+ const beams=d.beams.filter(b=>selected==='all'||String(b.beam)===selected);
+ const nx=d.x.length-1,nr=d.y.length-1,values=new Array(nx*nr).fill(null);
+ for(let c=0;c<nx;c++){
+  if(beams.some(b=>b.coverage[c]))for(let r=0;r<nr;r++)values[r*nx+c]=d.display_floor_db;
+ }
+ for(const b of beams)for(const [c,r,v] of b.cells){
+  const i=r*nx+c;
+  values[i]=Math.max(values[i]??d.display_floor_db,v);
+ }
+ const points=[];
+ for(const track of d.published_tracks){
+  const inBeam=track.filter(p=>p[1]>=d.y[0]&&p[1]<=d.y.at(-1)&&(selected==='all'||String(p[2])===selected));
+  if(inBeam.length)points.push(inBeam[Math.floor(inBeam.length/2)].slice(0,2));
+ }
+ await draw('detectionOriginal',{
+  bounds:[d.x[0],d.y[0],d.x.at(-1),d.y.at(-1)],xlabel:'Time (UTC)',ylabel:'Slant range (km)',
+  utc_origin_seconds:d.epoch_unix_s,
+  series:points.length?[{name:'Saved detections',color:'#006bd6',line:false,radius:3.5,points}]:[],
+  field:{x:d.x,y:d.y,values,limits:[d.display_floor_db,20],palette:'gray_r',missing_color:'#e1e9ef',label:'Search peak above background (dB)'}
+ });
+ const seconds=d.end_unix_s-d.epoch_unix_s;
+ const delay=Date.now()/1000-d.end_unix_s>900?' · Latest available interval is over 15 min old':'';
+ message('detectionOverviewStatus',`${utc(d.epoch_unix_s)} to ${utc(d.end_unix_s).slice(11)} · ${seconds.toFixed(1)} s · ${points.length} saved detections in view${delay}`);
+}
+$('detectionOverviewBeam').onchange=()=>void drawDetectionOverview().catch(e=>message('detectionOverviewStatus',e.message));
+$('detectionView').onchange=()=>{
+ const echo=isEchoView();
+ for(const id of ['detectionEchoControls','detectionStatus','detectionReview'])$(id).hidden=!echo;
+ for(const id of ['detectionOverviewControls','detectionOverviewStatus'])$(id).hidden=echo;
+ message('detectionCaption',echo?'Darker echoes are stronger. Blue-gray bands mark times with no sampled pulse in this beam.':modeCaption);
+ const id=echo?'detectionStatus':'detectionOverviewStatus';
+ const target=echo?(detectionSelected?loadDetectionFrame():refreshDetectionDiagnostics()):drawDetectionOverview();
+ void target.catch(e=>message(id,e.message));
+};
+
+async function refreshMeteorPositions(){
+ try{
+  const d=await json('detection/positions.json');
+  const extent=d.points.reduce((limit,[x,y])=>Math.max(limit,Math.abs(x)*1.05,Math.abs(y)*1.05),46);
+  const series=['-10','-3'].map((gain,i)=>({
+   name:gain+' dB beam gain',color:i?'#475569':'#9da9b6',line:true,radius:0,line_width:i?1.1:.7,
+   points:beamContours[gain].flatMap(line=>[[null,null],...line])
+  }));
+  series.push({name:'Fitted meteors',color:'#006bd6',line:false,radius:2,points:d.points});
+  await draw('meteorPositions',{bounds:[-extent,-extent,extent,extent],equal_aspect:true,
+   xlabel:'East–west position (km)',ylabel:'North–south position (km)',series});
+  const delay=Date.now()/1000-d.end_unix_s>1800?' · Position feed delayed':'';
+  message('meteorPositionsStatus',`${utc(d.start_unix_s)} to ${utc(d.end_unix_s)} · ${d.points.length} saved fits${delay}`);
+ }catch(error){message('meteorPositionsStatus',`Meteor positions unavailable: ${error.message}`);}
 }

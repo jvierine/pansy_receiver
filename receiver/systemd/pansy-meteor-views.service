@@ -1,0 +1,13 @@
+[Unit]
+Description=PANSY mesomode and daily meteor-position publisher
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/src/pansy-meteor-views
+Environment=OPENBLAS_NUM_THREADS=1
+ExecStart=/usr/bin/python3 -u -m monitor.meteor_views
+Nice=19
+CPUQuota=25%
+MemoryMax=256M
+TimeoutStartSec=540
+NoNewPrivileges=true

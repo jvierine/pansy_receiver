@@ -32,7 +32,7 @@ def files_between(root, start_s, stop_s):
         day += timedelta(days=1)
 
 
-def metadata_rows(root, start_s, stop_s, fields):
+def metadata_rows(root, start_s, stop_s, fields, *, strict=False):
     """Read only selected existing datasets; skip a concurrently written row."""
     for path in files_between(root, start_s, stop_s):
         try:
@@ -45,6 +45,8 @@ def metadata_rows(root, start_s, stop_s, fields):
                         continue
                     yield int(key), {field: group[field][()] for field in fields}
         except OSError as exc:
+            if strict:
+                raise
             print("Metadata temporarily unreadable:", path.name, exc, flush=True)
 
 

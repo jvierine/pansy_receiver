@@ -2,11 +2,11 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PANSY Receiver Monitor</title>
-<link rel="icon" href="favicon.svg"><link rel="stylesheet" href="assets/monitor.8c8a570b9c27eef6.css">
-<link rel="modulepreload" href="assets/monitor.2ace7dfac908eec9.js">
+<link rel="icon" href="favicon.svg"><link rel="stylesheet" href="assets/monitor.35fb530f240408cf.css">
+<link rel="modulepreload" href="assets/monitor.f8e9070a54a2c7f8.js">
 <link rel="modulepreload" href="pkg/releases/b176bfd865b75a9a/rustplotlib_web.js">
 <link rel="preload" href="pkg/releases/b176bfd865b75a9a/rustplotlib_web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
-<script type="module" src="assets/monitor.2ace7dfac908eec9.js"></script>
+<script type="module" src="assets/monitor.f8e9070a54a2c7f8.js"></script>
 </head><body>
 <header><div><h1>PANSY Receiver Monitor</h1><p>Syowa, Antarctica · <span id="utc">UTC</span></p></div>
 <nav><a href="/rvd/">PMSE Explorer ↗</a><a href="#operations">Operations</a><button id="refresh" type="button">Refresh</button></nav>
@@ -16,16 +16,22 @@
 <p id="freshness" class="notice full" role="status">Loading source-data freshness…</p>
 <p class="help full">Scroll the page normally. Select Zoom or Pan to interact with plots; Reset view restores the full range. Every panel can be maximized and restored.</p>
 <section class="card full" id="detectionDiagnostics">
-<div class="heading"><h2>Meteor detection</h2></div>
-<p id="detectionOverviewStatus" class="caption" role="status">Loading search activity…</p>
-<div class="heading"><h3>Echo close-up</h3><label>Sample <select id="detectionFrame" aria-label="Echo sample"></select></label><label>Beam <select id="detectionBeam" aria-label="Detection beam"><option value="0">Zenith</option><option value="1">North</option><option value="2">East</option><option value="3">South</option><option value="4">West</option></select></label><label>Show <select id="detectionLayer" aria-label="Detection overlays"><option value="saved">Saved detections</option><option value="heads">Saved + supplemental candidates</option><option value="all">All proposals</option></select></label></div>
-<p id="detectionStatus" class="caption" role="status">Loading echo sample…</p>
+<div class="heading"><h2>Meteor detection</h2><label>View <select id="detectionView"><option value="mode">Full mesomode interval</option><option value="echo">Echo close-up</option></select></label></div>
+<div id="detectionOverviewControls"><label>Beam <select id="detectionOverviewBeam" aria-label="Mesomode beam"><option value="all">All beams</option><option value="0">Zenith</option><option value="1">North</option><option value="2">East</option><option value="3">South</option><option value="4">West</option></select></label></div>
+<p id="detectionOverviewStatus" class="caption" role="status">Loading the latest completed mesomode…</p>
+<div id="detectionEchoControls" class="heading" hidden><label>Sample <select id="detectionFrame" aria-label="Echo sample"></select></label><label>Beam <select id="detectionBeam" aria-label="Detection beam"><option value="0">Zenith</option><option value="1">North</option><option value="2">East</option><option value="3">South</option><option value="4">West</option></select></label><label>Show <select id="detectionLayer" aria-label="Detection overlays"><option value="saved">Saved detections</option><option value="heads">Saved + supplemental candidates</option><option value="all">All proposals</option></select></label></div>
+<p id="detectionStatus" class="caption" role="status" hidden>Loading echo sample…</p>
 <div id="detectionOriginal" class="plot"></div>
-<p class="caption">Darker echoes are stronger. Blue-gray bands mark times with no sampled pulse in this beam.</p>
-<details id="detectionReview"><summary>Review detector decisions</summary>
+<p id="detectionCaption" class="caption">Darker cells show stronger search peaks. Blue-gray marks times without valid search pulses. Each blue dot marks the middle displayed pulse of one saved detection.</p>
+<details id="detectionReview" hidden><summary>Review detector decisions</summary>
 <p class="caption">Blue marks saved detections. Orange marks supplemental head candidates, and purple marks other supplemental proposals. A saved match indicates overlap with the production record. Production records can include both detectors.</p>
 <p id="detectionMode" class="caption"></p>
 <div id="detectionDecisions" class="table-wrap"></div></details>
+</section>
+<section class="card full"><h2>Meteor positions · latest 24 hours</h2>
+<p id="meteorPositionsStatus" class="caption" role="status">Loading fitted meteor positions…</p>
+<div id="meteorPositions" class="plot"></div>
+<p class="caption">One point per saved fit. Contours show modeled two-way beam gain at 100 km altitude, relative to each beam’s peak.</p>
 </section>
 <section class="card"><div class="heading"><h2>PMSE · zenith</h2><label>UTC day <select id="day" aria-label="PMSE UTC day"></select></label></div>
 <p id="pmseStatus" class="caption">Loading mode summaries…</p><div id="rti" class="plot"></div><p class="caption">Peak retained SNR · 50–120 km. Missing or unretained cells use the zero-level color. <a href="/rvd/">All five beams and radar imaging ↗</a></p></section>

@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh public PANSY meteor views
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=4min
+Unit=pansy-meteor-views.service
+
+[Install]
+WantedBy=timers.target
