@@ -5,7 +5,7 @@ import {zenithTemperature,fitCharts,phaseChart,rawChart,meteorCharts,rtiChart,la
 const $=id=>document.getElementById(id),plots=new Map(),pending=new Map();
 let telemetry,operations,rti,chosenDay='',manifest,followLive=true;
 const cardControls=new Map();
-const plotHeight=id=>id.startsWith('raw-')?(Number(id.slice(4))<6?105:132):['detectionOriginal','meteorPositions'].includes(id)?440:id==='meteorGround'?280:id.startsWith('meteor')?220:['rti','processing'].includes(id)?255:id==='speed'?275:300;
+const plotHeight=id=>id.startsWith('raw-')?(Number(id.slice(4))<6?105:132):id==='meteorPositions'?550:id==='detectionOriginal'?440:id==='meteorGround'?280:id.startsWith('meteor')?220:['rti','processing'].includes(id)?255:id==='speed'?275:300;
 let rtiRetry;
 let checkingTelemetry=false,telemetryError='';
 const utc=t=>new Date(t*1000).toISOString().replace('T',' ').slice(0,19)+' UTC';
@@ -276,10 +276,10 @@ async function refreshMeteorPositions(){
   const d=await json('detection/positions.json');
   const extent=d.points.reduce((limit,[x,y])=>Math.max(limit,Math.abs(x)*1.05,Math.abs(y)*1.05),46);
   const series=['-10','-3'].map((gain,i)=>({
-   name:gain+' dB beam gain',color:i?'#475569':'#9da9b6',line:true,radius:0,line_width:i?1.1:.7,
+   name:gain+' dB beam gain',color:i?'#7b2f14':'#b46a06',line:true,radius:0,line_width:i?2:1.6,
    points:beamContours[gain].flatMap(line=>[[null,null],...line])
   }));
-  series.push({name:'Fitted meteors',color:'#006bd6',line:false,radius:2,points:d.points});
+  series.unshift({name:'Fitted meteors',color:'#1264a7',line:false,radius:1.35,points:d.points});
   await draw('meteorPositions',{bounds:[-extent,-extent,extent,extent],equal_aspect:true,
    xlabel:'East–west position (km)',ylabel:'North–south position (km)',series});
   const delay=Date.now()/1000-d.end_unix_s>1800?' · Position feed delayed':'';
