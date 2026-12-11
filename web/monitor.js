@@ -266,6 +266,7 @@ $('detectionView').onchange=()=>{
  for(const id of ['detectionOverviewControls','detectionOverviewStatus'])$(id).hidden=echo;
  message('detectionCaption',echo?'Darker echoes are stronger. Blue-gray bands mark times with no sampled pulse in this beam.':modeCaption);
  const id=echo?'detectionStatus':'detectionOverviewStatus';
+ plots.get('detectionOriginal')?.reset();
  const target=echo?(detectionSelected?loadDetectionFrame():refreshDetectionDiagnostics()):drawDetectionOverview();
  void target.catch(e=>message(id,e.message));
 };
