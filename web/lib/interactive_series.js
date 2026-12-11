@@ -1,5 +1,5 @@
 // ../rustplotlib-count-dates/web/src/interactive_series.ts
-import init, { SeriesView, PlotViewport } from "../pkg/releases/0331671d4a8ba9a1/rustplotlib_web.js";
+import init, { SeriesView, PlotViewport } from "../pkg/releases/b176bfd865b75a9a/rustplotlib_web.js";
 
 // ../rustplotlib-count-dates/web/src/plot_controls.ts
 var PlotControlGroup = class {

@@ -1,0 +1,34 @@
+--- a/viewer/src/diagnostic_fields.rs
++++ b/viewer/src/diagnostic_fields.rs
+@@ -11,6 +11,8 @@
+     label: String,
+     #[serde(default)]
+     missing_value: Option<f64>,
++    #[serde(default)]
++    missing_color: Option<String>,
+ }
+ fn default_palette() -> String {
+     "turbo".into()
+@@ -141,7 +143,9 @@
+ }
+ fn palette(value: f64, limits: [f64; 2], name: &str) -> String {
+     let t = ((value - limits[0]) / (limits[1] - limits[0])).clamp(0., 1.);
+-    let anchors = if name == "magma" {
++    let anchors = if name == "gray_r" {
++        &[[255., 255., 255.], [0., 0., 0.]][..]
++    } else if name == "magma" {
+         &[[0.,0.,4.],[18.,14.,54.],[59.,15.,112.],[100.,26.,128.],
+           [140.,41.,129.],[183.,55.,121.],[222.,73.,104.],[247.,112.,92.],
+           [254.,159.,109.],[254.,207.,146.],[252.,253.,191.]][..]
+@@ -242,7 +246,10 @@
+         c.begin_path();
+         c.rect(self.rect[0], self.rect[1], self.rect[2], self.rect[3]);
+         c.clip();
+-        if let Some(v) = f.missing_value {
++        if let Some(color) = &f.missing_color {
++            c.set_fill_style_str(color);
++            c.fill_rect(self.rect[0], self.rect[1], self.rect[2], self.rect[3]);
++        } else if let Some(v) = f.missing_value {
+             c.set_fill_style_str(&palette(v, f.limits, &f.palette));
+             c.fill_rect(self.rect[0], self.rect[1], self.rect[2], self.rect[3]);
+         }
