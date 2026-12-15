@@ -24,7 +24,7 @@ pub fn verify(directory: &Path) -> Result<()> {
         if path.extension().and_then(|s| s.to_str()) != Some("h5") {
             continue;
         }
-        let h = File::open(&path)?;
+        let h = File::open(&path).with_context(|| format!("Cannot open cut {}", path.display()))?;
         let rx = tibet_meteor::voltage::read(&h, "zrx_echoes")?;
         let tx = tibet_meteor::voltage::read(&h, "ztx_history")?;
         let shape = if h.link_exists("zrx_echoes_iq_i16") {
