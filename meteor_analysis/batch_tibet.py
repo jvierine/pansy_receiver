@@ -74,7 +74,7 @@ def main():
     reuse={}
     if a.reuse_batches:
         with h5py.File(a.reuse_batches/"batch_status.h5") as h:
-            reuse={name:Path(g.attrs["output"]) for name,g in h.items() if g.attrs["exit_code"]==0}
+            reuse={name:(a.reuse_batches/g.attrs["output_relative"] if "output_relative" in g.attrs else Path(g.attrs["output"])) for name,g in h.items() if g.attrs["exit_code"]==0}
     def analyze(group):
         if group.name in reuse:
             old=reuse[group.name]
@@ -107,7 +107,7 @@ def main():
             finished.append(future.result())
             with h5py.File(a.output/"batch_status.h5","w") as h:
                 for group,out,status in finished:
-                    h.create_group(group.name).attrs.update(exit_code=status,output=str(out))
+                    h.create_group(group.name).attrs.update(exit_code=status,output=str(out),output_relative="batches/"+group.name)
                 h.attrs.update(completed_batches=len(finished),total_batches=len(jobs))
     (a.output/"events").mkdir();(a.output/"atmospheres").mkdir()
     successes=failures=0
