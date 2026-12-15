@@ -54,7 +54,7 @@ def main():
         r"""\documentclass[11pt]{article}
 % Scientific inputs and generator provenance are retained in HDF5 and source comments.
 \usepackage[letterpaper,margin=0.72in]{geometry}
-\usepackage[T1]{fontenc}\usepackage{newtxtext,newtxmath,booktabs,hyperref}
+\usepackage[T1]{fontenc}\usepackage{newtxtext,newtxmath,booktabs,hyperref,longtable}
 \setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
 \begin{document}
 \begin{center}\Large Tibet MST meteor trajectories\\[4pt]
@@ -82,12 +82,12 @@ Geocentric speed uses the backward-extrapolated 120 km state and the incoming
 Earth-hyperbola asymptote, including the station's rotation through the inertial
 coordinate transformation. All astronomical values remain conditional.
 
-\begin{center}\begin{tabular}{rrrrrr}\toprule
+\begin{longtable}{rrrrrr}\toprule
 Event & $v_g$ (km/s) & Best $r_0$ ($\mu$m) & Profile range ($\mu$m) & 1-IPP pairs & 2-IPP pairs\\\midrule
 """
         + "\n".join(rows)
         + r"""
-\bottomrule\end{tabular}\end{center}
+\bottomrule\end{longtable}
 Profile ranges use $\Delta\chi^2=3.84$ in a working compressed-observable
 likelihood; they are not marginal posteriors, calibrated-coverage intervals,
 or total physical uncertainties. An open upper limit is not replaced by the

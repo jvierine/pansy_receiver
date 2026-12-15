@@ -35,3 +35,26 @@ def test_matlab_vector_shapes_load_like_native(tmp_path):
     assert cut["rx"].shape==(3,10,80)
     assert cut["tx"].shape==(3,32)
     assert cut["fs"]==500000
+
+
+def test_recorded_steering_uses_existing_element_sum(tmp_path):
+    from meteor_analysis.geometry import ArrayModel
+    from meteor_analysis import native
+    import pytest
+    if not native.LIB.exists():pytest.skip("build native library first")
+    rng=np.random.default_rng(345)
+    xy=rng.normal(size=(31,2))*20
+    membership=(rng.random((31,10))>0.45).astype(np.int64)
+    active=np.ones(31,np.uint8);active[-3:]=0
+    steering=rng.normal(size=(10,2))*0.12
+    path=tmp_path/"geometry.h5"
+    with h5py.File(path,"w") as h:
+        h["xy_m"]=xy;h["membership"]=membership;h["provisional_active_mask"]=active;h["receive_steering_uv"]=steering
+    model=ArrayModel(path,6.,n=17)
+    directions=np.array([[0.01,-0.02],[-0.04,0.03]])
+    expected=np.empty((2,10),complex)
+    for j in range(10):
+        weights=membership[:,j]*active
+        base=np.sum(weights*np.exp(-2j*np.pi/6.*(model.xy@steering[j])))
+        expected[:,j]=np.exp(2j*np.pi/6.*((directions-steering[j])@model.xy.T))@weights/(base/abs(base))
+    np.testing.assert_allclose(model.exact(directions),expected,atol=3e-13,rtol=3e-13)

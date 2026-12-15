@@ -12,6 +12,8 @@ from .coordinates import MU_EARTH
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("run", type=Path)
+    p.add_argument("--science-only",action="store_true",
+                   help="Check all numerical event products without requiring a rendered full atlas or metadata export")
     args = p.parse_args()
     events = sorted((args.run / "events").glob("event_*.h5"))
     counts = dict(
@@ -97,8 +99,15 @@ def main():
                 assert np.isfinite(np.min(h[group + "/chi2"][()]))
             with h5py.File(h.attrs["source"]) as cut:
                 assert len(cut["detections/pulse_index"]) == n
-            for suffix in ["", "_channels"]:
-                assert (args.run / "figures" / f"{path.stem}{suffix}.pdf").exists()
+            if not args.science_only:
+                for suffix in ["", "_channels"]:
+                    assert (args.run / "figures" / f"{path.stem}{suffix}.pdf").exists()
+    if args.science_only:
+        with h5py.File(args.run/"verification.h5","w") as h:
+            for k,v in counts.items():h[k]=v
+            h.attrs.update(scope="Numerical consistency of all successful candidate fits; no PDF, Digital Metadata, calibrated uncertainty coverage or absolute astrometry validation",figures_checked=False)
+        print("PASS numerical products",counts)
+        return
     reader = digital_rf.DigitalMetadataReader(
         str(args.run / "metadata/meteor_trajectory")
     )
@@ -111,7 +120,8 @@ def main():
         if record["upper_open"]:
             assert np.isnan(record["initial_radius_m"])
     atlas = pymupdf.open(args.run / "tibet_meteor_event_atlas.pdf")
-    assert len(atlas) in (2 + len(events), 2 + 2 * len(events))
+    overview_pages=len(pymupdf.open(args.run/"report/overview.pdf"))
+    assert len(atlas) in (overview_pages+1+len(events),overview_pages+1+2*len(events))
     ink = []
     for page in atlas:
         pix = page.get_pixmap(matrix=pymupdf.Matrix(0.2, 0.2), alpha=False)
