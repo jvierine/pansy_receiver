@@ -829,7 +829,7 @@ pub fn cut_figure(path: &Path, output: &Path) -> Result<()> {
     ));
     f.panels.push(p);
     let mut p = axes(
-        Rect::new(130., 16., 67., 45.),
+        Rect::new(140., 16., 60., 45.),
         limits(&t, 0.04),
         limits(&velocity, 0.1),
         "Time (s)",
@@ -839,7 +839,7 @@ pub fn cut_figure(path: &Path, output: &Path) -> Result<()> {
     line(&mut p, velocity_line, "#008066", false);
     p.labels.push(Label::new(
         format!("Doppler trend RMS: {:.2} km/s", velocity_rms),
-        163.,
+        170.,
         12.,
     ));
     f.panels.push(p);
@@ -864,7 +864,7 @@ pub fn cut_figure(path: &Path, output: &Path) -> Result<()> {
         vec![0., 10., 20.],
     ));
     let mut p = axes(
-        Rect::new(130., 100., 67., 45.),
+        Rect::new(140., 100., 60., 45.),
         limits(&t, 0.04),
         limits(&stat, 0.1),
         "Time (s)",
