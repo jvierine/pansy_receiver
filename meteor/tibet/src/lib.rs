@@ -1,6 +1,7 @@
 //! Strict little-endian Tibet reader. Integer pulse/sample indices preserve timing.
 use anyhow::{bail, ensure, Context, Result};
 pub mod voltage;
+pub mod interferometry;
 use rustfft::num_complex::Complex32;
 use std::{
     fs::File,

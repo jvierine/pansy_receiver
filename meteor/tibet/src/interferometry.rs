@@ -68,6 +68,27 @@ fn measurement(iq: &[f32], noise: &[f32], phase: &[f32]) -> ([Complex32; 10], [f
     }
     (z, weights)
 }
+
+/// The same full-element, phase-only image used by the original Tibet chain.
+pub fn image_ten(
+    xy: &[f64], mask: &[i64], active: &[u8],
+    amplitude: &[[Complex32; 10]], noise: &[f64], phasecal: &[f64],
+) -> Result<(Vec<[f64; 2]>, Vec<f64>, Vec<[Complex32; 10]>)> {
+    ensure!(xy.len()==active.len()*2 && mask.len()==active.len()*10 && phasecal.len()==10 && noise.len()==100,"array dimensions");
+    let grid=models(xy,mask,active,141,4.);
+    let mut directions=Vec::new(); let mut scores=Vec::new(); let mut patterns=Vec::new();
+    for row in amplitude {
+        let mut z=[Complex32::default();10]; let mut weights=[0.;10];
+        for j in 0..10 {
+            z[j]=row[j]/row[j].norm().max(1e-20)*Complex32::from_polar(1.,-phasecal[j] as f32);
+            weights[j]=(row[j].norm_sqr() as f64/noise[j*10+j]).sqrt().min(10.) as f32;
+        }
+        let best=grid.iter().max_by(|a,b|score(a,&z,&weights).total_cmp(&score(b,&z,&weights))).unwrap();
+        directions.push([best.uv[0] as f64,best.uv[1] as f64]);
+        scores.push(score(best,&z,&weights) as f64); patterns.push(best.phases);
+    }
+    Ok((directions,scores,patterns))
+}
 pub fn run(root: &Path, geometry: &Path) -> Result<()> {
     let path = root.join("interferometry_provisional.h5");
     ensure!(!path.exists(), "imaging output exists");
