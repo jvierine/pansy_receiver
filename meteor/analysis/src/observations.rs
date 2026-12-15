@@ -31,6 +31,24 @@ fn median(a: &[f64]) -> f64 {
     v.sort_by(f64::total_cmp);
     v[v.len() / 2]
 }
+fn cut_header(h: &File) -> Result<tibet_meteor::Header> {
+    let source = String::from_utf8(h.dataset("source_path")?.read_raw::<u8>()?)?;
+    let basename = source.rsplit(['\\', '/']).next().unwrap();
+    tibet_meteor::Header::parse(
+        Path::new(basename),
+        h.dataset("raw_header")?.read_raw::<u8>()?,
+        u64::MAX,
+    )
+}
+fn receive_signature(h: &tibet_meteor::Header) -> Vec<u16> {
+    h.alpha[5..15]
+        .iter()
+        .chain(&h.beta[5..15])
+        .chain(&h.phase_index[5..15])
+        .chain(&h.amplitude_index[5..15])
+        .copied()
+        .collect()
+}
 
 pub fn calibration(root: &Path, output: &Path, exclude: &[String]) -> Result<()> {
     fn walk(p: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
@@ -56,6 +74,7 @@ pub fn calibration(root: &Path, output: &Path, exclude: &[String]) -> Result<()>
     // One strongest eligible event per source recording, excluding held-out tests.
     let mut selected: BTreeMap<PathBuf, (f64, [C; 10], u64)> = BTreeMap::new();
     let mut failed = 0;
+    let mut signature: Option<Vec<u16>> = None;
     for p in paths {
         if exclude.iter().any(|x| p.to_string_lossy().contains(x)) {
             continue;
@@ -80,18 +99,7 @@ pub fn calibration(root: &Path, output: &Path, exclude: &[String]) -> Result<()>
             {
                 return Ok(None);
             }
-            let raw = h.dataset("raw_header")?.read_raw::<u8>()?;
-            // Parse through the existing reader, accepting Windows source paths.
-            let source = String::from_utf8(h.dataset("source_path")?.read_raw::<u8>()?)?;
-            let basename = source.rsplit(['\\', '/']).next().unwrap();
-            let header = tibet_meteor::Header::parse(Path::new(basename), raw, u64::MAX)?;
-            if header.alpha[5..]
-                .iter()
-                .chain(&header.beta[5..])
-                .any(|x| *x != 0)
-            {
-                return Ok(None);
-            }
+            let header = cut_header(&h)?;
             let a = read(&d, "full_array_matched_amplitude_re_im")?;
             let noise = read(&d, "full_array_noise_power")?;
             let power = |ch: usize| {
@@ -112,6 +120,11 @@ pub fn calibration(root: &Path, output: &Path, exclude: &[String]) -> Result<()>
             if v.abs() < 10000. || (rate - v).abs() > 10000. {
                 return Ok(None);
             }
+            let sig = receive_signature(&header);
+            if signature.as_ref().is_some_and(|s| s != &sig) {
+                return Ok(None);
+            }
+            signature = Some(sig);
             let a = read(&d, "matched_amplitude_re_im")?;
             Ok(Some((
                 stat[peak],
@@ -152,6 +165,7 @@ pub fn calibration(root: &Path, output: &Path, exclude: &[String]) -> Result<()>
         concentration.push(sum.norm() / selected.len() as f64);
     }
     let h = File::create(output)?;
+    put(&h, "receive_signature", &[40], signature.as_ref().unwrap())?;
     put(&h, "phasecal_rad", &[10], &phase)?;
     put(&h, "circular_concentration", &[10], &concentration)?;
     put(&h, "selected_recordings", &[1], &[selected.len() as u64])?;
@@ -482,11 +496,17 @@ pub fn process(path: &Path, calibration: &Path, output: &Path) -> Result<Measure
         let a: [C; 10] = std::array::from_fn(|j| {
             crate::matched(&echoes[j], &wave, delay + txgate - gate0, freq, fs)
         });
-        let hess = (objective(delay, freq + 25.) - 2. * objective(delay, freq)
-            + objective(delay, freq - 25.))
-            / 625.;
-        sigma_v.push(if hess < 0. {
-            lambda / 2. * (-1. / hess).sqrt()
+        let peak = objective(delay, freq);
+        let hdd =
+            -(objective(delay + 0.01, freq) - 2. * peak + objective(delay - 0.01, freq)) / 0.0001;
+        let hff = -(objective(delay, freq + 25.) - 2. * peak + objective(delay, freq - 25.)) / 625.;
+        let hdf = -(objective(delay + 0.01, freq + 25.)
+            - objective(delay + 0.01, freq - 25.)
+            - objective(delay - 0.01, freq + 25.)
+            + objective(delay - 0.01, freq - 25.));
+        let determinant = hdd * hff - hdf * hdf;
+        sigma_v.push(if hdd > 0. && determinant > 0. {
+            lambda / 2. * (hdd / determinant).sqrt()
         } else {
             2000.
         });
@@ -505,6 +525,14 @@ pub fn process(path: &Path, calibration: &Path, output: &Path) -> Result<Measure
     }
     let cal = File::open(calibration)?;
     let phases = read(&cal, "phasecal_rad")?;
+    let header = cut_header(&h)?;
+    ensure!(
+        cal.dataset("receive_signature")?.read_raw::<u16>()? == receive_signature(&header),
+        "receive configuration differs from phase calibration"
+    );
+    let rxuv = header.inferred_rx_uv();
+    let steering: [[f64; 2]; 10] =
+        std::array::from_fn(|j| [rxuv[2 * (j + 5)], rxuv[2 * (j + 5) + 1]]);
     let geo = h.group("geometry")?;
     let active = geo.dataset("provisional_active_mask")?.read_raw::<u8>()?;
     let nant = active.len();
@@ -527,8 +555,9 @@ pub fn process(path: &Path, calibration: &Path, output: &Path) -> Result<Measure
         .iter()
         .map(|a| a.map(|z| Complex32::new(z.re as f32, z.im as f32)))
         .collect();
-    let (uv, coherence, patterns) =
-        tibet_meteor::interferometry::image_ten(&xy, &mask, &active, &a32, &noise, &phases)?;
+    let (uv, coherence, patterns) = tibet_meteor::interferometry::image_ten(
+        &xy, &mask, &active, &a32, &noise, &phases, &steering,
+    )?;
     let range: Vec<_> = delays.iter().map(|x| x * LIGHT / (2. * fs)).collect();
     let positions: Vec<_> = uv
         .iter()
@@ -730,6 +759,17 @@ mod tests {
         assert!((f - 2345.67).abs() < 0.1);
         assert_eq!(h.len(), 16);
         assert!(h.windows(2).all(|x| x[1][3] >= x[0][3]));
+    }
+    #[test]
+    fn pulse_pair_sign_and_alias_spacing() {
+        let lambda = 5.99584916;
+        let dt = 0.00128;
+        let truth = -47321.;
+        let beat = C::from_polar(1., -4. * PI * truth * dt / lambda);
+        let wrapped = -lambda * beat.arg() / (4. * PI * dt);
+        let spacing = lambda / (2. * dt);
+        let recovered = wrapped + ((truth - wrapped) / spacing).round() * spacing;
+        assert!((truth - recovered).abs() < 1e-8);
     }
     #[test]
     fn branches_follow_curved_independent_doppler_not_alias_jump() {

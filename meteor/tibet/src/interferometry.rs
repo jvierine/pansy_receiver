@@ -16,7 +16,42 @@ struct Model {
     phases: [Complex32; 10],
 }
 fn models(xy: &[f64], mask: &[i64], active: &[u8], n: usize, width_deg: f32) -> Vec<Model> {
+    models_steered(xy, mask, active, n, width_deg, &[[0.; 2]; 10])
+}
+fn models_steered(
+    xy: &[f64],
+    mask: &[i64],
+    active: &[u8],
+    n: usize,
+    width_deg: f32,
+    steering: &[[f64; 2]; 10],
+) -> Vec<Model> {
     let limit = width_deg.to_radians().sin();
+    let weights: Vec<[Complex32; 10]> = (0..active.len())
+        .map(|i| {
+            std::array::from_fn(|j| {
+                if active[i] == 0 || mask[i * 10 + j] == 0 {
+                    Complex32::default()
+                } else {
+                    Complex32::from_polar(
+                        1.,
+                        (-2. * std::f64::consts::PI / 5.99584916
+                            * (xy[2 * i] * steering[j][0] + xy[2 * i + 1] * steering[j][1]))
+                            as f32,
+                    )
+                }
+            })
+        })
+        .collect();
+    let mut base = [Complex32::default(); 10];
+    for row in &weights {
+        for j in 0..10 {
+            base[j] += row[j]
+        }
+    }
+    for z in &mut base {
+        *z /= z.norm().max(1e-20)
+    }
     let mut result = Vec::with_capacity(n * n);
     for y in 0..n {
         for x in 0..n {
@@ -33,13 +68,11 @@ fn models(xy: &[f64], mask: &[i64], active: &[u8], n: usize, width_deg: f32) -> 
                     * (xy[2 * i] * uv[0] as f64 + xy[2 * i + 1] * uv[1] as f64);
                 let z = Complex32::from_polar(1., phase as f32);
                 for j in 0..10 {
-                    if mask[10 * i + j] != 0 {
-                        response[j] += z;
-                    }
+                    response[j] += z * weights[i][j];
                 }
             }
-            for z in &mut response {
-                *z /= z.norm().max(1e-20);
+            for (j, z) in response.iter_mut().enumerate() {
+                *z = *z / z.norm().max(1e-20) * base[j].conj();
             }
             result.push(Model {
                 uv,
@@ -71,23 +104,62 @@ fn measurement(iq: &[f32], noise: &[f32], phase: &[f32]) -> ([Complex32; 10], [f
 
 /// The same full-element, phase-only image used by the original Tibet chain.
 pub fn image_ten(
-    xy: &[f64], mask: &[i64], active: &[u8],
-    amplitude: &[[Complex32; 10]], noise: &[f64], phasecal: &[f64],
+    xy: &[f64],
+    mask: &[i64],
+    active: &[u8],
+    amplitude: &[[Complex32; 10]],
+    noise: &[f64],
+    phasecal: &[f64],
+    steering: &[[f64; 2]; 10],
 ) -> Result<(Vec<[f64; 2]>, Vec<f64>, Vec<[Complex32; 10]>)> {
-    ensure!(xy.len()==active.len()*2 && mask.len()==active.len()*10 && phasecal.len()==10 && noise.len()==100,"array dimensions");
-    let grid=models(xy,mask,active,141,4.);
-    let mut directions=Vec::new(); let mut scores=Vec::new(); let mut patterns=Vec::new();
+    ensure!(
+        xy.len() == active.len() * 2
+            && mask.len() == active.len() * 10
+            && phasecal.len() == 10
+            && noise.len() == 100,
+        "array dimensions"
+    );
+    let grid = models_steered(xy, mask, active, 141, 4., steering);
+    let mut directions = Vec::new();
+    let mut scores = Vec::new();
+    let mut patterns = Vec::new();
     for row in amplitude {
-        let mut z=[Complex32::default();10]; let mut weights=[0.;10];
+        let mut z = [Complex32::default(); 10];
+        let mut weights = [0.; 10];
         for j in 0..10 {
-            z[j]=row[j]/row[j].norm().max(1e-20)*Complex32::from_polar(1.,-phasecal[j] as f32);
-            weights[j]=(row[j].norm_sqr() as f64/noise[j*10+j]).sqrt().min(10.) as f32;
+            z[j] =
+                row[j] / row[j].norm().max(1e-20) * Complex32::from_polar(1., -phasecal[j] as f32);
+            weights[j] = (row[j].norm_sqr() as f64 / noise[j * 10 + j])
+                .sqrt()
+                .min(10.) as f32;
         }
-        let best=grid.iter().max_by(|a,b|score(a,&z,&weights).total_cmp(&score(b,&z,&weights))).unwrap();
-        directions.push([best.uv[0] as f64,best.uv[1] as f64]);
-        scores.push(score(best,&z,&weights) as f64); patterns.push(best.phases);
+        let best = grid
+            .iter()
+            .max_by(|a, b| score(a, &z, &weights).total_cmp(&score(b, &z, &weights)))
+            .unwrap();
+        directions.push([best.uv[0] as f64, best.uv[1] as f64]);
+        scores.push(score(best, &z, &weights) as f64);
+        patterns.push(best.phases);
     }
-    Ok((directions,scores,patterns))
+    Ok((directions, scores, patterns))
+}
+
+#[cfg(test)]
+mod adapter_tests {
+    use super::*;
+    #[test]
+    fn steered_channels_recover_relative_boresight_phase_gauge() {
+        let xy=vec![-20.,-10.,0.,-10.,20.,-10.,-20.,0.,0.,0.,20.,0.,-20.,10.,0.,10.,20.,10.,10.,20.];
+        let mask:Vec<_>=(0..100).map(|k|i64::from(k/10==k%10)).collect();
+        let steering=std::array::from_fn(|j|[0.2*(j%2) as f64,-0.15*(j%3) as f64]);
+        let uv=[0.02,-0.01];
+        let amplitude=std::array::from_fn(|j|Complex32::from_polar(10.,(2.*std::f64::consts::PI/5.99584916*(xy[2*j]*uv[0]+xy[2*j+1]*uv[1])) as f32));
+        let noise:Vec<_>=(0..100).map(|k|if k/10==k%10{1.}else{0.}).collect();
+        let (directions,scores,_)=image_ten(&xy,&mask,&[1;10],&[amplitude],&noise,&[0.;10],&steering).unwrap();
+        assert!((directions[0][0]-uv[0]).abs()<0.001);
+        assert!((directions[0][1]-uv[1]).abs()<0.001);
+        assert!(scores[0]>0.99);
+    }
 }
 pub fn run(root: &Path, geometry: &Path) -> Result<()> {
     let path = root.join("interferometry_provisional.h5");
