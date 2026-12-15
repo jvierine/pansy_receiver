@@ -8,6 +8,13 @@ use tibet_meteor::{raw_paths, Reader};
 
 fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args.first().map(String::as_str) == Some("calibrate-catalogue") {
+        ensure!(
+            args.len() == 2,
+            "Usage: tibet-meteor calibrate-catalogue RUN"
+        );
+        return pipeline::calibrate_catalogue(&PathBuf::from(&args[1]));
+    }
     if args.first().map(String::as_str) == Some("repack-cuts") {
         ensure!(
             args.len() == 3,

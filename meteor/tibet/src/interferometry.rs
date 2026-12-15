@@ -26,6 +26,17 @@ fn models_steered(
     width_deg: f32,
     steering: &[[f64; 2]; 10],
 ) -> Vec<Model> {
+    models_at(xy, mask, active, n, width_deg, steering, [0.; 2])
+}
+fn models_at(
+    xy: &[f64],
+    mask: &[i64],
+    active: &[u8],
+    n: usize,
+    width_deg: f32,
+    steering: &[[f64; 2]; 10],
+    centre: [f32; 2],
+) -> Vec<Model> {
     let limit = width_deg.to_radians().sin();
     let weights: Vec<[Complex32; 10]> = (0..active.len())
         .map(|i| {
@@ -56,8 +67,8 @@ fn models_steered(
     for y in 0..n {
         for x in 0..n {
             let uv = [
-                -limit + 2. * limit * x as f32 / (n - 1) as f32,
-                -limit + 2. * limit * y as f32 / (n - 1) as f32,
+                centre[0] - limit + 2. * limit * x as f32 / (n - 1) as f32,
+                centre[1] - limit + 2. * limit * y as f32 / (n - 1) as f32,
             ];
             let mut response = [Complex32::default(); 10];
             for i in 0..active.len() {
@@ -149,16 +160,36 @@ mod adapter_tests {
     use super::*;
     #[test]
     fn steered_channels_recover_relative_boresight_phase_gauge() {
-        let xy=vec![-20.,-10.,0.,-10.,20.,-10.,-20.,0.,0.,0.,20.,0.,-20.,10.,0.,10.,20.,10.,10.,20.];
-        let mask:Vec<_>=(0..100).map(|k|i64::from(k/10==k%10)).collect();
-        let steering=std::array::from_fn(|j|[0.2*(j%2) as f64,-0.15*(j%3) as f64]);
-        let uv=[0.02,-0.01];
-        let amplitude=std::array::from_fn(|j|Complex32::from_polar(10.,(2.*std::f64::consts::PI/5.99584916*(xy[2*j]*uv[0]+xy[2*j+1]*uv[1])) as f32));
-        let noise:Vec<_>=(0..100).map(|k|if k/10==k%10{1.}else{0.}).collect();
-        let (directions,scores,_)=image_ten(&xy,&mask,&[1;10],&[amplitude],&noise,&[0.;10],&steering).unwrap();
-        assert!((directions[0][0]-uv[0]).abs()<0.001);
-        assert!((directions[0][1]-uv[1]).abs()<0.001);
-        assert!(scores[0]>0.99);
+        let xy = vec![
+            -20., -10., 0., -10., 20., -10., -20., 0., 0., 0., 20., 0., -20., 10., 0., 10., 20.,
+            10., 10., 20.,
+        ];
+        let mask: Vec<_> = (0..100).map(|k| i64::from(k / 10 == k % 10)).collect();
+        let steering = std::array::from_fn(|j| [0.2 * (j % 2) as f64, -0.15 * (j % 3) as f64]);
+        let uv = [0.02, -0.01];
+        let amplitude = std::array::from_fn(|j| {
+            Complex32::from_polar(
+                10.,
+                (2. * std::f64::consts::PI / 5.99584916
+                    * (xy[2 * j] * uv[0] + xy[2 * j + 1] * uv[1])) as f32,
+            )
+        });
+        let noise: Vec<_> = (0..100)
+            .map(|k| if k / 10 == k % 10 { 1. } else { 0. })
+            .collect();
+        let (directions, scores, _) = image_ten(
+            &xy,
+            &mask,
+            &[1; 10],
+            &[amplitude],
+            &noise,
+            &[0.; 10],
+            &steering,
+        )
+        .unwrap();
+        assert!((directions[0][0] - uv[0]).abs() < 0.001);
+        assert!((directions[0][1] - uv[1]).abs() < 0.001);
+        assert!(scores[0] > 0.99);
     }
 }
 pub fn run(root: &Path, geometry: &Path) -> Result<()> {
@@ -184,8 +215,22 @@ pub fn run(root: &Path, geometry: &Path) -> Result<()> {
     );
     let wide_n = 201;
     let fine_n = 141;
-    let wide = models(&xy, &membership, &active, wide_n, 20.);
-    let fine = models(&xy, &membership, &active, fine_n, 4.);
+    let mut steering = [[0.; 2]; 10];
+    if let Ok(ds) = g.dataset("receive_steering_uv") {
+        let values = ds.read_raw::<f64>()?;
+        ensure!(values.len() == 20, "receive steering dimensions");
+        for j in 0..10 {
+            steering[j] = [values[2 * j], values[2 * j + 1]];
+        }
+    }
+    let mut centre = [0f32; 2];
+    if let Ok(ds) = g.dataset("search_centre_uv") {
+        let v = ds.read_raw::<f32>()?;
+        ensure!(v.len() == 2, "search centre dimensions");
+        centre = [v[0], v[1]];
+    }
+    let wide = models_steered(&xy, &membership, &active, wide_n, 20., &steering);
+    let fine = models_at(&xy, &membership, &active, fine_n, 4., &steering, centre);
     let catalog = File::open(root.join("catalogue.h5"))?;
     let f = File::create(path)?;
     let status="PROVISIONAL: boresight-centred ensemble phase gauge; unconfirmed active mask and receive phase sign; phase-only score, not calibrated likelihood";

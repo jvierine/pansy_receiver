@@ -58,8 +58,8 @@ class EventFit:
         self.keep = np.ones(self.n, bool)
         self.ppp = None
         self.bounds = (
-            np.r_[[-15.0, -15.0, 60.0, -100.0, -100.0, -100.0], np.full(9, -2.0)],
-            np.r_[[15.0, 15.0, 160.0, 100.0, 100.0, -0.01], np.full(9, 2.0)],
+            np.r_[[-getattr(array,"horizontal_bound_km",15.0), -getattr(array,"horizontal_bound_km",15.0), 60.0, -100.0, -100.0, -100.0], np.full(9, -2.0)],
+            np.r_[[getattr(array,"horizontal_bound_km",15.0), getattr(array,"horizontal_bound_km",15.0), 160.0, 100.0, 100.0, -0.01], np.full(9, 2.0)],
         )
 
     def model(self, p, radius=None):

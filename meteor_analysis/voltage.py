@@ -39,7 +39,7 @@ def read_iq(group, name):
     if name + "_overflow_index" not in group:
         assert name + "_overflow_index_empty" in group
         return values
-    indices = group[name + "_overflow_index"][()].astype(np.intp)
+    indices = group[name + "_overflow_index"][()].astype(np.intp).reshape(-1)
     words = group[name + "_overflow_words_i16"][()].astype(np.int32)
     assert words.shape == (len(indices), 2)
     assert np.all(indices < values.size) and np.all(indices >= 0)

@@ -21,17 +21,24 @@ def _load_tibet_group(h, path):
     iq = read_iq(h, "zrx_echoes")
     tx = read_iq(h, "ztx_history")[:, 0]
     d = {k: v[()] for k, v in h["detections"].items()}
+    # MATLAB HDF5 preserves row/column vector dimensions; the native writer
+    # stores the same metadata as 1-D arrays. Voltage axes are already native.
+    for key, value in d.items():
+        if value.ndim <= 2 and 1 in value.shape:
+            d[key] = value.reshape(-1)
+    scalar = lambda key: np.asarray(h[key][()]).reshape(-1)[0].item()
+    vector = lambda key: np.asarray(h[key][()]).reshape(-1)
     return dict(
         rx=iq[..., 0].astype(float) + 1j * iq[..., 1],
         tx=tx[..., 0].astype(float) + 1j * tx[..., 1],
-        pulse=h["pulse_index"][()],
-        ipp_time_us=h["ipp_start_time_us"][()],
-        tx_alpha=h["tx_alpha_per_pulse"][()],
-        tx_beta=h["tx_beta_per_pulse"][()],
-        gate0=int(h["range_start_gate"][()]),
-        tx_gate=int(h["tx_start_gate"][()]),
-        fs=float(h["sample_rate_hz"][()]),
-        frequency=float(h["frequency_hz"][()]),
+        pulse=vector("pulse_index"),
+        ipp_time_us=vector("ipp_start_time_us"),
+        tx_alpha=vector("tx_alpha_per_pulse"),
+        tx_beta=vector("tx_beta_per_pulse"),
+        gate0=int(scalar("range_start_gate")),
+        tx_gate=int(scalar("tx_start_gate")),
+        fs=float(scalar("sample_rate_hz")),
+        frequency=float(scalar("frequency_hz")),
         detections=d,
         cut_path=Path(path),
     )

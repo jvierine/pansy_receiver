@@ -402,6 +402,48 @@ fn calibration(tracks: &[Track], path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Reuse the original ensemble calibration for imported cut catalogues.
+pub fn calibrate_catalogue(root: &Path) -> Result<()> {
+    let h = File::open(root.join("catalogue.h5"))?;
+    let events = h.group("events")?;
+    let mut tracks = Vec::new();
+    for name in events.member_names()? {
+        let g = events.group(&name)?;
+        if g.dataset("calibration_eligible")
+            .is_ok_and(|d| d.read_scalar::<u8>().unwrap_or(0) == 0)
+        {
+            continue;
+        }
+        let statistic = g
+            .dataset("detector_excess_over_median_db")?
+            .read_raw::<f32>()?;
+        let k = (0..statistic.len())
+            .max_by(|&a, &b| statistic[a].total_cmp(&statistic[b]))
+            .unwrap();
+        let amp = g.dataset("matched_amplitude_re_im")?.read_raw::<f32>()?;
+        let noise = g.dataset("noise_power")?.read_raw::<f32>()?;
+        tracks.push(Track {
+            points: vec![Point {
+                pulse: g.dataset("pulse_index")?.read_raw::<u64>()?[k] as usize,
+                us: g.dataset("tx_time_us")?.read_raw::<u64>()?[k],
+                lag: g.dataset("delay_samples")?.read_raw::<u32>()?[k] as usize,
+                bin: g.dataset("doppler_bin")?.read_raw::<u32>()?[k] as usize,
+                doppler: g.dataset("doppler_hz")?.read_raw::<f64>()?[k],
+                range: g.dataset("range_km_nominal")?.read_raw::<f64>()?[k],
+                statistic_db: statistic[k],
+                beam: g.dataset("strongest_full_array_rx")?.read_raw::<u16>()?[k] as usize,
+                amplitudes: (0..CHANNELS)
+                    .map(|j| {
+                        Complex32::new(amp[(k * CHANNELS + j) * 2], amp[(k * CHANNELS + j) * 2 + 1])
+                    })
+                    .collect(),
+                noise: noise[k * CHANNELS..(k + 1) * CHANNELS].to_vec(),
+            }],
+        });
+    }
+    calibration(&tracks, &root.join("phasecal_boresight_provisional.h5"))
+}
+
 pub fn run(paths: &[PathBuf], output: &Path, cfg: Config) -> Result<()> {
     ensure!(
         cfg.max_files > 0 && cfg.max_pulses > 0,
