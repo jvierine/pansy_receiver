@@ -3,8 +3,6 @@ use rustfft::num_complex::Complex64;
 use std::f64::consts::PI;
 
 #[cfg(feature = "plotting")]
-pub mod observations;
-#[cfg(feature = "plotting")]
 pub mod plotting;
 
 fn sample(rx: &[Complex64], x: f64) -> Complex64 {

@@ -57,6 +57,34 @@ the same manifest and `--all-features` for the Rust components.
 
 ## Interpretation
 
+### Received MATLAB HDF5 Cuts
+
+The existing analysis accepts the shipped MATLAB writer's row/column metadata
+vectors and lossless int16 overflow tables. Octave's `auto` storage mode writes
+MAT v7, whereas MATLAB with `h5create` writes HDF5. Neither path requires a new
+detector or trajectory model.
+
+```sh
+python -m meteor_analysis.import_tibet_cuts RECEIVED_DIRECTORY NEW_INPUTS
+python -m meteor_analysis.batch_tibet NEW_INPUTS NEW_ANALYSIS --native meteor/tibet/target/release/tibet-meteor --jobs 8 --workers 4 --radius-points 31
+meteor/analysis/target/release/meteor-plot NEW_ANALYSIS NEW_ANALYSIS/figures
+python -m meteor_analysis.report NEW_ANALYSIS
+python -m meteor_analysis.metadata NEW_ANALYSIS
+python -m meteor_analysis.verify NEW_ANALYSIS
+```
+
+Locally use `conda run -n base python`; on Revontuli use the dedicated
+`/home/j/.venvs/tibet-meteor/bin/python` environment. The importer leaves received
+files untouched, checks available writer checksums, and records missing sidecar
+catalogues and damaged files in `inventory.h5`. All readable candidates remain
+indexed; the moving-head flag only selects the provisional calibration ensemble.
+Jobs are separated by hour and transmit steering so atmosphere inputs match the
+observations. Recorded receive steering offsets are passed to the same native
+element-sum response kernel, and the original 31-point radius-grid configuration
+is retained. The new-data receive sign and geographic array orientation remain
+unconfirmed. Outputs are candidate fits, not automatically a catalogue of distinct
+confirmed meteors.
+
 The Tibet antenna axes and receive phase convention are not confirmed. Its sky
 map is explicitly illustrative under x-east/y-north assumptions; array-frame
 radiants are also supplied. The nominal range branch and boresight-ensemble phase
