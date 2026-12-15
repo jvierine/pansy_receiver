@@ -58,3 +58,27 @@ def test_recorded_steering_uses_existing_element_sum(tmp_path):
         base=np.sum(weights*np.exp(-2j*np.pi/6.*(model.xy@steering[j])))
         expected[:,j]=np.exp(2j*np.pi/6.*((directions-steering[j])@model.xy.T))@weights/(base/abs(base))
     np.testing.assert_allclose(model.exact(directions),expected,atol=3e-13,rtol=3e-13)
+
+
+def test_saved_weather_is_date_checked_and_offline(tmp_path,monkeypatch):
+    import datetime as dt
+    from meteor_analysis import atmosphere
+    from meteor_analysis.stations import TIBET_MST
+    reference=tmp_path/"weather.h5"
+    with h5py.File(reference,"w") as h:
+        h.attrs.update(latitude_deg=TIBET_MST.latitude_deg,longitude_deg=TIBET_MST.longitude_deg,source_sha256="original-download-hash")
+        for label,date,flux in [("observation_day","2026-11-21","110.0"),("previous_day","2026-11-20","106.8")]:
+            h.create_group("space_weather/"+label).attrs.update(DATE=date,**{"F10.7_OBS":flux,"F10.7_OBS_CENTER81":"112.2","AP_AVG":"3"})
+    def no_network(*args,**kwargs):raise AssertionError("offline profile made a network request")
+    def calculate(*args,**kwargs):
+        assert kwargs["f107s"]==[106.8]
+        assert kwargs["f107as"]==[112.2]
+        return np.ones((1,1,1,len(args[3]),11))
+    monkeypatch.setattr(atmosphere.urllib.request,"urlopen",no_network)
+    monkeypatch.setattr(atmosphere.pymsis,"calculate",calculate)
+    epoch=dt.datetime(2026,11,21,12,tzinfo=dt.timezone.utc).timestamp()
+    atmosphere.build_profile(TIBET_MST,epoch,tmp_path/"profile.h5",weather_from=reference)
+    with h5py.File(tmp_path/"profile.h5") as h:assert h.attrs["source_sha256"]=="original-download-hash"
+    import pytest
+    with pytest.raises(KeyError):
+        atmosphere.build_profile(TIBET_MST,epoch+86400,tmp_path/"wrong-day.h5",weather_from=reference)
