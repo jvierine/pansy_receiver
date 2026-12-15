@@ -19,7 +19,9 @@ def main():
     directory.mkdir(exist_ok=True)
     rows = []
     epochs=[];sources=set();failed=0
+    selected=False
     with h5py.File(a.run / "catalogue.h5") as h:
+        selected="selection" in h.attrs
         for name, g in h["events"].items():
             if "failure" in g:
                 failed+=1
@@ -45,6 +47,8 @@ def main():
             )
     when=lambda epoch:dt.datetime.fromtimestamp(float(epoch),dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     observations=f"{len(rows)} fitted candidate tracks from {len(sources)} source recordings, spanning {when(min(epochs))}--{when(max(epochs))} UTC."
+    if selected:
+        observations+=" These are selected examples, not the complete candidate catalogue."
     with h5py.File(a.run/"atmosphere.h5") as h:
         weather=f"Previous-day F10.7 = {h.attrs['f107_previous_day_sfu']:.1f} sfu, centred 81-day mean = {h.attrs['f107a_center81_sfu']:.1f} sfu, daily Ap = {h.attrs['daily_ap']:.1f}."
     profiles=list((a.run/"atmospheres").glob("*.h5"))
@@ -103,6 +107,8 @@ Space weather and Earth orientation: \href{https://celestrak.org/SpaceData/}{Cel
 """
     )
     tex=tex.replace("OBSERVATION_SUMMARY",observations).replace("WEATHER_SUMMARY",weather)
+    if selected:
+        tex=tex.replace("Tibet MST meteor trajectories","Tibet MST: selected candidate tracks")
     path = directory / "overview.tex"
     path.write_text(tex)
     subprocess.run(
