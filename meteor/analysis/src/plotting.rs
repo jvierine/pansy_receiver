@@ -710,3 +710,172 @@ pub fn plot_run(run: &Path, output: &Path) -> Result<()> {
     }
     radiant_figure(run, output)
 }
+
+/// Inspect an uploaded cut using the existing common-TX native matched filter.
+/// These are direct measurements, not a substitute for the trajectory fit.
+pub fn cut_figure(path: &Path, output: &Path) -> Result<()> {
+    use anyhow::ensure;
+    use rustfft::num_complex::Complex64;
+    let h = File::open(path)?;
+    let d = h.group("detections")?;
+    let times = d.dataset("tx_time_us")?.read_raw::<u64>()?;
+    let pulses = d.dataset("pulse_index")?.read_raw::<u64>()?;
+    let fd = data(&d, "doppler_hz")?;
+    let delay = data(&d, "delay_samples")?;
+    let stat = data(&d, "detector_excess_over_median_db")?;
+    let noise = data(&d, "noise_power")?;
+    let fs = data(&h, "sample_rate_hz")?[0];
+    let freq = data(&h, "frequency_hz")?[0];
+    let gate0 = data(&h, "range_start_gate")?[0] as usize;
+    let txgate = data(&h, "tx_start_gate")?[0] as usize;
+    let len = data(&h, "txlen")?[0] as usize;
+    let shape = h.dataset("zrx_echoes_iq_i16")?.shape();
+    ensure!(
+        shape.len() == 4 && shape[1] == 10 && shape[3] == 2 && !times.is_empty(),
+        "ten-channel cut expected"
+    );
+    let n = times.len();
+    let nr = shape[0];
+    let ng = shape[2] - len + 1;
+    ensure!(
+        fd.len() == n && delay.len() == n && stat.len() == n && noise.len() == n * 10,
+        "detection dimensions"
+    );
+    let rx = tibet_meteor::voltage::read(&h, "zrx_echoes")?;
+    let tx = tibet_meteor::voltage::read(&h, "ztx_history")?;
+    let rawpulse = h.dataset("pulse_index")?.read_raw::<u64>()?;
+    let rawtime = h.dataset("ipp_start_time_us")?.read_raw::<u64>()?;
+    let relative = |us: u64| (us as i128 - times[0] as i128) as f64 / 1e6;
+    let t: Vec<_> = times.iter().map(|v| relative(*v)).collect();
+    let range: Vec<_> = delay
+        .iter()
+        .map(|v| v * 299792458. / (2. * fs * 1000.))
+        .collect();
+    let velocity: Vec<_> = fd.iter().map(|v| -v * 299792458. / freq / 2000.).collect();
+    let fit = |y: &[f64]| {
+        let mt = t.iter().sum::<f64>() / n as f64;
+        let my = y.iter().sum::<f64>() / n as f64;
+        let xx = t.iter().map(|v| (v - mt).powi(2)).sum::<f64>();
+        let slope = t
+            .iter()
+            .zip(y)
+            .map(|(v, y)| (v - mt) * (y - my))
+            .sum::<f64>()
+            / xx;
+        let rms = (t
+            .iter()
+            .zip(y)
+            .map(|(v, y)| (y - my - slope * (v - mt)).powi(2))
+            .sum::<f64>()
+            / n as f64)
+            .sqrt();
+        (
+            vec![
+                [t[0], my + slope * (t[0] - mt)],
+                [t[n - 1], my + slope * (t[n - 1] - mt)],
+            ],
+            rms,
+            slope,
+        )
+    };
+    let (range_line, range_rms, range_rate) = fit(&range);
+    let (velocity_line, velocity_rms, _) = fit(&velocity);
+    let mut values = vec![0.; nr * ng];
+    for row in 0..nr {
+        let nearest = pulses.partition_point(|p| *p < rawpulse[row]).min(n - 1);
+        let wave: Vec<_> = tx[row * 3 * len * 2..(row * 3 + 1) * len * 2]
+            .chunks_exact(2)
+            .map(|z| Complex64::new(z[0] as f64, z[1] as f64))
+            .collect();
+        for channel in 3..10 {
+            let k = 2 * (row * 10 + channel) * shape[2];
+            let echo: Vec<_> = rx[k..k + shape[2] * 2]
+                .chunks_exact(2)
+                .map(|z| Complex64::new(z[0] as f64, z[1] as f64))
+                .collect();
+            for gate in 0..ng {
+                let a = crate::matched(&echo, &wave, gate as f64, fd[nearest], fs);
+                values[gate * nr + row] += a.norm_sqr() / noise[nearest * 10 + channel] / 7.;
+            }
+        }
+    }
+    for v in &mut values {
+        *v = 10. * v.max(1e-12).log10();
+    }
+    let ipp = data(&h, "ipp_us")?[0] / 1e6;
+    let edges: Vec<_> = rawtime
+        .iter()
+        .map(|v| relative(*v) - ipp / 2.)
+        .chain(std::iter::once(relative(rawtime[nr - 1]) + ipp / 2.))
+        .collect();
+    let dr = 299792458. / (2. * fs * 1000.);
+    let ranges: Vec<_> = (0..=ng)
+        .map(|i| (gate0 as f64 + i as f64 - txgate as f64 - 0.5) * dr)
+        .collect();
+    let mut f = ArticleLayout::new(210., 11.)?.figure(1., 168.)?;
+    let mut p = axes(
+        Rect::new(25., 16., 67., 45.),
+        limits(&t, 0.04),
+        limits(&range, 0.08),
+        "Time (s)",
+        "Nominal range (km)",
+    );
+    scatter(&mut p, &points(&t, &range), [0., 0.35, 0.7], 2.5)?;
+    line(&mut p, range_line, "#333333", false);
+    p.labels.push(Label::new(
+        format!("Range fit RMS: {:.0} m", range_rms * 1000.),
+        58.,
+        12.,
+    ));
+    f.panels.push(p);
+    let mut p = axes(
+        Rect::new(130., 16., 67., 45.),
+        limits(&t, 0.04),
+        limits(&velocity, 0.1),
+        "Time (s)",
+        "Radial velocity (km/s)",
+    );
+    scatter(&mut p, &points(&t, &velocity), [0.15, 0.15, 0.15], 2.5)?;
+    line(&mut p, velocity_line, "#008066", false);
+    p.labels.push(Label::new(
+        format!("Doppler trend RMS: {:.2} km/s", velocity_rms),
+        163.,
+        12.,
+    ));
+    f.panels.push(p);
+    let scale = f.scale(Scale::new(
+        [0., 25.],
+        Normalization::Linear,
+        ColorMap::sequential(),
+    )?);
+    let mut p = axes(
+        Rect::new(25., 100., 67., 45.),
+        [*edges.first().unwrap(), *edges.last().unwrap()],
+        [ranges[0], *ranges.last().unwrap()],
+        "Time (s)",
+        "Nominal range (km)",
+    );
+    p.push(Layer::Pcolormesh(Field::new(edges, ranges, values, scale)?));
+    f.panels.push(p);
+    f.colorbars.push(Colorbar::new(
+        Rect::new(98., 100., 2., 45.),
+        scale,
+        "Matched power/noise (dB)",
+        vec![0., 10., 20.],
+    ));
+    let mut p = axes(
+        Rect::new(130., 100., 67., 45.),
+        limits(&t, 0.04),
+        limits(&stat, 0.1),
+        "Time (s)",
+        "Detector statistic (dB)",
+    );
+    scatter(&mut p, &points(&t, &stat), [0., 0.35, 0.7], 2.5)?;
+    f.panels.push(p);
+    std::fs::create_dir_all(output)?;
+    let name = path.file_stem().unwrap().to_string_lossy();
+    f.save_for_article(output.join(format!("{name}.pdf")), &format!("{name}.pdf"))?;
+    f.save(output.join(format!("{name}.png")))?;
+    println!("CUT_MEASUREMENT detections={n} range_rate_km_s={range_rate:.3} mean_doppler_radial_km_s={:.3} range_rms_m={:.1}",velocity.iter().sum::<f64>()/n as f64,range_rms*1000.);
+    Ok(())
+}

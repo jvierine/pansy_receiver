@@ -32,6 +32,19 @@ conda run -n base python -m meteor_analysis.metadata NEW_ANALYSIS
 conda run -n base python -m meteor_analysis.verify NEW_ANALYSIS
 ```
 
+For a direct measurement plot of a ten-subarray HDF5 cut, including cuts from
+the MATLAB recorder, use the same native renderer:
+
+```sh
+meteor/analysis/target/release/meteor-plot cut EVENT.h5 NEW_FIGURE_DIRECTORY
+```
+
+This reads the original interleaved voltages, reuses the common-TX Rust matched
+filter for the range-time panel, and plots retained range, Doppler and detector
+statistic measurements. Straight-line RMS labels are descriptive diagnostics,
+not a decelerating trajectory fit or an uncertainty estimate. It does not
+replace the calibrated interferometry and trajectory stage.
+
 Python requires numpy, scipy, h5py, astropy, pymsis and pypdf. The report requires
 LaTeX. DSP and dynamics use the native Rust library through a small ctypes API;
 SciPy performs optimization and Astropy handles reference frames. All scientific

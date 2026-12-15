@@ -9,6 +9,7 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 rustfft = "6.4"
+tibet-meteor = { path = "../tibet", optional = true }
 anyhow = { version = "1", optional = true }
 hdf5 = { package = "hdf5-metno", version = "0.12", optional = true }
 rustplotlib = { git = "https://github.com/jvierine/rustplotlib.git", rev = "96e8aaa", optional = true }
@@ -16,7 +17,7 @@ rustplotlib = { git = "https://github.com/jvierine/rustplotlib.git", rev = "96e8
 chrono = { version = "0.4", default-features = false, features = ["std"], optional = true }
 
 [features]
-plotting = ["dep:anyhow", "dep:hdf5", "dep:rustplotlib", "dep:chrono"]
+plotting = ["dep:anyhow", "dep:hdf5", "dep:rustplotlib", "dep:chrono", "dep:tibet-meteor"]
 
 [[bin]]
 name = "meteor-plot"
