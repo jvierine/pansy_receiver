@@ -6,8 +6,13 @@ import os
 import shutil
 import subprocess
 import sys
+import time
+import urllib.request
 import h5py
 import numpy as np
+from .atmosphere import build_profile, URL as WEATHER_URL
+from .coordinates import configure_eop
+from .stations import TIBET_MST
 
 
 def main():
@@ -44,6 +49,28 @@ def main():
     with ThreadPoolExecutor(max_workers=min(3,a.jobs)) as pool:
         list(pool.map(image,beams))
     jobs=sorted((a.inputs/"hourly").iterdir())
+    if a.environment_cache is None:
+        def download(url):
+            for attempt in range(3):
+                try:return urllib.request.urlopen(url,timeout=60).read()
+                except OSError:
+                    if attempt==2:raise
+                    time.sleep(2**attempt)
+        weather=download(WEATHER_URL)
+        orientation=download("https://celestrak.org/SpaceData/EOP-All.csv")
+        a.environment_cache=a.output/"environment"
+        a.environment_cache.mkdir()
+        with h5py.File(a.environment_cache/"source_tables.h5","w") as h:
+            h.create_dataset("space_weather",data=np.frombuffer(weather,np.uint8),compression="gzip",shuffle=True)
+            h.create_dataset("earth_orientation",data=np.frombuffer(orientation,np.uint8),compression="gzip",shuffle=True)
+        for group in jobs:
+            with h5py.File(group/"index.h5") as h:name=sorted(h["events"])[0]
+            with h5py.File(group/"cuts"/(name+".h5")) as h:
+                epoch=float(np.asarray(h["ipp_start_time_us"]).reshape(-1)[0])/1e6
+            cache=a.environment_cache/group.name;cache.mkdir()
+            build_profile(TIBET_MST,epoch,cache/"atmosphere.h5",weather_payload=weather)
+            configure_eop(epoch,cache/"earth_orientation.h5",payload=orientation)
+            print("ENVIRONMENT",group.name,flush=True)
     reuse={}
     if a.reuse_batches:
         with h5py.File(a.reuse_batches/"batch_status.h5") as h:

@@ -12,10 +12,10 @@ import pymsis
 URL = "https://celestrak.org/SpaceData/SW-All.csv"
 
 
-def build_profile(station, epoch, path, weather_from=None):
+def build_profile(station, epoch, path, weather_from=None, weather_payload=None):
     date = dt.datetime.fromtimestamp(epoch, dt.timezone.utc)
     if weather_from is None:
-        payload = urllib.request.urlopen(URL, timeout=60).read()
+        payload = weather_payload if weather_payload is not None else urllib.request.urlopen(URL, timeout=60).read()
         rows = {r["DATE"]: r for r in csv.DictReader(io.StringIO(payload.decode()))}
         source_hash=hashlib.sha256(payload).hexdigest()
     else:

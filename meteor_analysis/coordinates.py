@@ -42,11 +42,12 @@ def load_eop(path):
     return value
 
 
-def configure_eop(epoch, path=None):
+def configure_eop(epoch, path=None, payload=None):
     """Refresh Earth orientation explicitly, never as an import side effect."""
-    payload = urllib.request.urlopen(
-        "https://celestrak.org/SpaceData/EOP-All.csv", timeout=30
-    ).read()
+    if payload is None:
+        payload = urllib.request.urlopen(
+            "https://celestrak.org/SpaceData/EOP-All.csv", timeout=30
+        ).read()
     rows = list(csv.DictReader(io.StringIO(payload.decode())))
     mjd = Time(epoch, format="unix").mjd
     rows = [r for r in rows if abs(float(r["MJD"]) - mjd) < 5]
