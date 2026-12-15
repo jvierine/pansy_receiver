@@ -16,6 +16,8 @@ def main():
     p.add_argument("--native",type=Path,required=True)
     p.add_argument("--jobs",type=int,default=4)
     p.add_argument("--workers",type=int,default=8)
+    p.add_argument("--radius-points",type=int,default=31,
+                   help="Initial radius grid; 31 reproduces the original Tibet atlas configuration")
     a=p.parse_args()
     if a.output.exists():raise FileExistsError(a.output)
     a.output.mkdir(parents=True)
@@ -42,7 +44,8 @@ def main():
         beam=a.inputs/("beam_"+group.name.split("_beam_")[1])
         out=a.output/"batches"/group.name
         command=[sys.executable,"-u","-m","meteor_analysis.tibet",str(group),"--run",str(beam),
-                 "--geometry",str(beam/"geometry.h5"),"--output",str(out),"--workers",str(a.workers)]
+                 "--geometry",str(beam/"geometry.h5"),"--output",str(out),"--workers",str(a.workers),
+                 "--radius-points",str(a.radius_points)]
         status=run(command,a.output/"logs"/(group.name+".log"))
         print("BATCH",group.name,"exit",status,flush=True)
         return group,out,status
