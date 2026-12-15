@@ -86,8 +86,10 @@ def main():
                     radius=h["profile_with_pulse_phase/radius_m"][:]
                     if not np.all([np.any(np.isclose(r,radius,rtol=1e-12,atol=1e-16)) for r in np.geomspace(1e-6,0.1,a.radius_points)]):
                         raise ValueError("reused radius grid does not match requested configuration")
+            copied=a.output/"batches"/group.name
+            shutil.copytree(old,copied)
             print("REUSED",group.name,flush=True)
-            return group,old,0
+            return group,copied,0
         beam=a.inputs/("beam_"+group.name.split("_beam_")[1])
         out=a.output/"batches"/group.name
         command=[sys.executable,"-u","-m","meteor_analysis.tibet",str(group),"--run",str(beam),
@@ -120,15 +122,19 @@ def main():
                     if "failure" in g:failures+=1;continue
                     successes+=1
                     event=out/"events"/(name+".h5")
-                    # A metadata-only wrapper keeps each event's matching MSIS
-                    # profile available to the unchanged event-figure layout.
+                    # Keep portable event products and their matching profiles;
+                    # do not depend on absolute external links to earlier runs.
                     with h5py.File(event) as old,h5py.File(a.output/"events"/(name+".h5"),"w") as new:
                         new.attrs.update(dict(old.attrs))
-                        for key in old:new[key]=h5py.ExternalLink(str(event),"/"+key)
-                        new["atmosphere"]=h5py.ExternalLink(str(out/"atmosphere.h5"),"/")
+                        new.attrs["source_alias_in_original_run"]=old.attrs["source"]
+                        new.attrs["source"]=str(Path(old.attrs["source"]).resolve())
+                        for key in old:old.copy(old[key],new,name=key,expand_external=True)
+                        with h5py.File(out/"atmosphere.h5") as atm:
+                            profile=new.create_group("atmosphere");profile.attrs.update(dict(atm.attrs))
+                            for key in atm:atm.copy(atm[key],profile,name=key,expand_external=True)
             atm=out/"atmosphere.h5"
             if atm.exists():
-                (a.output/"atmospheres"/(group.name+".h5")).symlink_to(atm)
+                shutil.copy2(atm,a.output/"atmospheres"/(group.name+".h5"))
                 if not (a.output/"atmosphere.h5").exists():
                     shutil.copy2(atm,a.output/"atmosphere.h5")
                     shutil.copy2(out/"earth_orientation.h5",a.output/"earth_orientation.h5")
