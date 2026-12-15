@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import h5py
+import numpy as np
 
 
 def main():
@@ -18,6 +19,9 @@ def main():
     p.add_argument("--workers",type=int,default=8)
     p.add_argument("--radius-points",type=int,default=31,
                    help="Initial radius grid; 31 reproduces the original Tibet atlas configuration")
+    p.add_argument("--environment-cache",type=Path)
+    p.add_argument("--reuse-batches",type=Path,
+                   help="Reuse successful closed batches from an earlier run; failed jobs get new output files")
     a=p.parse_args()
     if a.output.exists():raise FileExistsError(a.output)
     a.output.mkdir(parents=True)
@@ -40,12 +44,30 @@ def main():
     with ThreadPoolExecutor(max_workers=min(3,a.jobs)) as pool:
         list(pool.map(image,beams))
     jobs=sorted((a.inputs/"hourly").iterdir())
+    reuse={}
+    if a.reuse_batches:
+        with h5py.File(a.reuse_batches/"batch_status.h5") as h:
+            reuse={name:Path(g.attrs["output"]) for name,g in h.items() if g.attrs["exit_code"]==0}
     def analyze(group):
+        if group.name in reuse:
+            old=reuse[group.name]
+            with h5py.File(old/"catalogue.h5") as h:
+                if not h.attrs.get("complete",False):raise ValueError("incomplete reused batch")
+            files=sorted((old/"events").glob("*.h5"))
+            if files:
+                with h5py.File(files[0]) as h:
+                    radius=h["profile_with_pulse_phase/radius_m"][:]
+                    if not np.all([np.any(np.isclose(r,radius,rtol=1e-12,atol=1e-16)) for r in np.geomspace(1e-6,0.1,a.radius_points)]):
+                        raise ValueError("reused radius grid does not match requested configuration")
+            print("REUSED",group.name,flush=True)
+            return group,old,0
         beam=a.inputs/("beam_"+group.name.split("_beam_")[1])
         out=a.output/"batches"/group.name
         command=[sys.executable,"-u","-m","meteor_analysis.tibet",str(group),"--run",str(beam),
                  "--geometry",str(beam/"geometry.h5"),"--output",str(out),"--workers",str(a.workers),
                  "--radius-points",str(a.radius_points)]
+        if a.environment_cache:
+            command += ["--environment-from",str(a.environment_cache/group.name)]
         status=run(command,a.output/"logs"/(group.name+".log"))
         print("BATCH",group.name,"exit",status,flush=True)
         return group,out,status
