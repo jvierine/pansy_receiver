@@ -1,0 +1,89 @@
+"""Batch orchestration for the existing Tibet runner; no detector or fit logic."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import sys
+import h5py
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("inputs",type=Path)
+    p.add_argument("output",type=Path)
+    p.add_argument("--native",type=Path,required=True)
+    p.add_argument("--jobs",type=int,default=4)
+    p.add_argument("--workers",type=int,default=8)
+    a=p.parse_args()
+    if a.output.exists():raise FileExistsError(a.output)
+    a.output.mkdir(parents=True)
+    (a.output/"logs").mkdir();(a.output/"batches").mkdir()
+    env=dict(os.environ,OPENBLAS_NUM_THREADS="1",OMP_NUM_THREADS="1",MKL_NUM_THREADS="1")
+    def run(command,log):
+        with open(log,"w") as stream:
+            return subprocess.run(command,stdout=stream,stderr=subprocess.STDOUT,env=env).returncode
+    calibration=a.inputs/"calibration"
+    cal=calibration/"phasecal_boresight_provisional.h5"
+    if not cal.exists():
+        subprocess.run([str(a.native),"calibrate-catalogue",str(calibration)],check=True,env=env)
+    beams=sorted(a.inputs.glob("beam_*"))
+    def image(beam):
+        shutil.copy2(cal,beam/cal.name)
+        if (beam/"interferometry_provisional.h5").exists():return
+        status=run([str(a.native),"image",str(beam),str(beam/"geometry.h5")],a.output/"logs"/(beam.name+"_image.log"))
+        if status:raise RuntimeError(f"imaging {beam.name}: exit {status}")
+        print("IMAGED",beam.name,flush=True)
+    with ThreadPoolExecutor(max_workers=min(3,a.jobs)) as pool:
+        list(pool.map(image,beams))
+    jobs=sorted((a.inputs/"hourly").iterdir())
+    def analyze(group):
+        beam=a.inputs/("beam_"+group.name.split("_beam_")[1])
+        out=a.output/"batches"/group.name
+        command=[sys.executable,"-u","-m","meteor_analysis.tibet",str(group),"--run",str(beam),
+                 "--geometry",str(beam/"geometry.h5"),"--output",str(out),"--workers",str(a.workers)]
+        status=run(command,a.output/"logs"/(group.name+".log"))
+        print("BATCH",group.name,"exit",status,flush=True)
+        return group,out,status
+    finished=[]
+    with ThreadPoolExecutor(max_workers=a.jobs) as pool:
+        futures=[pool.submit(analyze,group) for group in jobs]
+        for future in as_completed(futures):
+            finished.append(future.result())
+            with h5py.File(a.output/"batch_status.h5","w") as h:
+                for group,out,status in finished:
+                    h.create_group(group.name).attrs.update(exit_code=status,output=str(out))
+                h.attrs.update(completed_batches=len(finished),total_batches=len(jobs))
+    (a.output/"events").mkdir();(a.output/"atmospheres").mkdir()
+    successes=failures=0
+    with h5py.File(a.output/"catalogue.h5","w") as catalog:
+        events=catalog.create_group("events")
+        for group,out,status in sorted(finished):
+            source=out/"catalogue.h5"
+            if not source.exists():continue
+            with h5py.File(source) as h:
+                for name,g in h["events"].items():
+                    h.copy(g,events,name=name)
+                    if "failure" in g:failures+=1;continue
+                    successes+=1
+                    event=out/"events"/(name+".h5")
+                    # A metadata-only wrapper keeps each event's matching MSIS
+                    # profile available to the unchanged event-figure layout.
+                    with h5py.File(event) as old,h5py.File(a.output/"events"/(name+".h5"),"w") as new:
+                        new.attrs.update(dict(old.attrs))
+                        for key in old:new[key]=h5py.ExternalLink(str(event),"/"+key)
+                        new["atmosphere"]=h5py.ExternalLink(str(out/"atmosphere.h5"),"/")
+            atm=out/"atmosphere.h5"
+            if atm.exists():
+                (a.output/"atmospheres"/(group.name+".h5")).symlink_to(atm)
+                if not (a.output/"atmosphere.h5").exists():
+                    shutil.copy2(atm,a.output/"atmosphere.h5")
+                    shutil.copy2(out/"earth_orientation.h5",a.output/"earth_orientation.h5")
+        catalog.attrs.update(complete=all(s==0 for _,_,s in finished),successful_fits=successes,
+                             failed_fits=failures,attempted_candidates=successes+failures,
+                             coordinate_status="array x/y and phase sign unconfirmed; celestial conversions conditional")
+    print("FINISHED",successes,"fits",failures,"failed fits",sum(s!=0 for _,_,s in finished),"failed batches",flush=True)
+
+
+if __name__=="__main__":main()

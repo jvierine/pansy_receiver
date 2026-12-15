@@ -455,7 +455,11 @@ pub fn event_figure(path: &Path, output: &Path, atmosphere: &Path) -> Result<()>
         .map(|v| v.iter().map(|x| x * x).sum::<f64>().sqrt() / 1000.)
         .collect::<Vec<_>>();
     let mut speed_curves = Vec::new();
-    let atm = File::open(atmosphere)?;
+    let atm = if h.link_exists("atmosphere") {
+        h.group("atmosphere")?
+    } else {
+        File::open(atmosphere)?.as_group()?
+    };
     let alt = data(&atm, "altitude_m")?;
     let rho = data(&atm, "density_kg_m3")?;
     let parameters = data(&h, "profile_with_pulse_phase/parameters")?;

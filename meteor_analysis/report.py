@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import subprocess
+import datetime as dt
 import h5py
 import numpy as np
 from pypdf import PdfWriter
@@ -17,8 +18,16 @@ def main():
     directory = a.run / "report"
     directory.mkdir(exist_ok=True)
     rows = []
+    epochs=[];sources=set();failed=0
     with h5py.File(a.run / "catalogue.h5") as h:
         for name, g in h["events"].items():
+            if "failure" in g:
+                failed+=1
+                continue
+            with h5py.File(a.run/"events"/(name+".h5")) as event:
+                epochs.extend(event["measurement/epoch_unix"][()].reshape(-1))
+                with h5py.File(event.attrs["source"]) as cut:
+                    sources.add(np.asarray(cut["source_path"]).tobytes().decode().rstrip("\0"))
             number = int(name.split("_")[-1]) + 1
             speed = float(
                 g["preferred_geocentric_conditional/geocentric_speed_km_s"][()]
@@ -34,6 +43,13 @@ def main():
             rows.append(
                 f'{number} & {speed:.1f} & {best} & {bounds} & {int(g["selected_ppp_pairs"][()])} & {int(g["selected_same_code_two_ipp_pairs"][()])} \\\\'
             )
+    when=lambda epoch:dt.datetime.fromtimestamp(float(epoch),dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    observations=f"{len(rows)} fitted candidate tracks from {len(sources)} source recordings, spanning {when(min(epochs))}--{when(max(epochs))} UTC."
+    with h5py.File(a.run/"atmosphere.h5") as h:
+        weather=f"Previous-day F10.7 = {h.attrs['f107_previous_day_sfu']:.1f} sfu, centred 81-day mean = {h.attrs['f107a_center81_sfu']:.1f} sfu, daily Ap = {h.attrs['daily_ap']:.1f}."
+    profiles=list((a.run/"atmospheres").glob("*.h5"))
+    if len(profiles)>1:
+        weather=f"The data are split into hourly batches with {len(profiles)} observation-time atmospheric profiles; the matching profile is retained with each event."
     tex = (
         r"""\documentclass[11pt]{article}
 % Scientific inputs and generator provenance are retained in HDF5 and source comments.
@@ -44,9 +60,9 @@ def main():
 \begin{center}\Large Tibet MST meteor trajectories\\[4pt]
 \large Provisional radiant and shrinking-radius analysis\end{center}
 \textbf{Observations.} Tibet MST, $30.1^\circ$ N, $90.5^\circ$ E, 4287 m;
-50 MHz. Five files recorded on 14 November 2026, 05:51:56--05:52:35.864
-Beijing time, interpreted as 13 November, 21:51:56--21:52:35.864 UTC.
+50 MHz. OBSERVATION_SUMMARY
 Filename timezone and absolute subsecond timing remain unconfirmed.
+Candidate tracks are not automatically confirmed distinct meteors.
 
 \textbf{Important limitations.} The antenna axes and receive-phase sign are
 not confirmed. The celestial radiant map assumes array $x$ east and $y$ north;
@@ -56,8 +72,7 @@ range ambiguity remains unresolved. Receiver phases use the provisional
 boresight-centred meteor ensemble calibration.
 
 \textbf{Atmosphere and dynamics.} NRLMSIS 2.1 over Tibet at the observation
-date and time: previous-day F10.7 = 115.5 sfu, centred 81-day mean = 114.2 sfu,
-daily Ap = 3. The centred mean can include forecast values. A compact sphere
+date and time. WEATHER_SUMMARY The centred mean can include forecast values. A compact sphere
 with bulk density $3000\ \mathrm{kg\,m^{-3}}$, free-molecular drag coefficient
 $\Gamma=1$, and apparent ablation coefficient $\sigma=10^{-8}\ \mathrm{kg/J}$
 is fitted jointly to range, within-pulse Doppler, receiver phases and retained
@@ -87,6 +102,7 @@ Space weather and Earth orientation: \href{https://celestrak.org/SpaceData/}{Cel
 \end{document}
 """
     )
+    tex=tex.replace("OBSERVATION_SUMMARY",observations).replace("WEATHER_SUMMARY",weather)
     path = directory / "overview.tex"
     path.write_text(tex)
     subprocess.run(
