@@ -5,6 +5,8 @@ from pathlib import Path
 import datetime as dt
 import hashlib
 import time
+import multiprocessing
+import traceback
 import numpy as np
 import h5py
 from scipy.integrate import solve_ivp
@@ -16,6 +18,17 @@ from .trajectory import EventFit, profile_bounds, radial
 from .pulse_phase import measure_pairs
 from .coordinates import radiant, configure_eop, load_eop
 from .plot_data import range_time_power
+
+_batch_context = None
+
+
+def _analyze_job(name):
+    started=time.monotonic()
+    try:
+        result=analyze(name,*_batch_context)
+        return name,result,None,time.monotonic()-started
+    except Exception:
+        return name,None,traceback.format_exc(),time.monotonic()-started
 
 
 def write(group, values):
@@ -310,6 +323,7 @@ def analyze(name, args, array, atmosphere, phase, calstd):
 
 
 def main():
+    global _batch_context
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("cuts", type=Path)
     p.add_argument("--run", type=Path, required=True)
@@ -317,6 +331,8 @@ def main():
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--max-events", type=int, default=100000)
     p.add_argument("--radius-points", type=int, default=25)
+    p.add_argument("--workers",type=int,default=1,
+                   help="Linux/macOS offline event workers; scientific analysis is unchanged")
     p.add_argument(
         "--environment-from",
         type=Path,
@@ -362,12 +378,16 @@ def main():
         calstd = np.sqrt(-2 * np.log(np.clip(concentration, 1e-6, 1))) / np.sqrt(
             float(h["selected_events"][()])
         )
+    _batch_context=(args,array,atmosphere,phase,calstd)
+    if args.workers<1:
+        raise ValueError("workers must be positive")
+    # Fork only after all input HDF5 handles close and before opening the writer.
+    pool=multiprocessing.get_context("fork").Pool(args.workers) if args.workers>1 else None
+    results=pool.imap_unordered(_analyze_job,names) if pool else map(_analyze_job,names)
     with h5py.File(args.output / "catalogue.h5", "w") as catalog:
         events = catalog.create_group("events")
-        for name in names:
-            started = time.monotonic()
-            try:
-                result = analyze(name, args, array, atmosphere, phase, calstd)
+        for name,result,error,elapsed in results:
+            if error is None:
                 write(events.create_group(name), result)
                 print(
                     name,
@@ -380,16 +400,16 @@ def main():
                     "PPP=",
                     result["selected_ppp_pairs"],
                     "elapsed",
-                    round(time.monotonic() - started, 1),
+                    round(elapsed, 1),
                     flush=True,
                 )
-            except Exception as exc:
+            else:
                 g = events.create_group(name)
-                g["failure"] = np.bytes_(f"{type(exc).__name__}: {exc}")
-                import traceback
-
-                traceback.print_exc()
+                g["failure"] = np.bytes_(error)
+                print("FAILED",name,error,flush=True)
             catalog.flush()
+        if pool:
+            pool.close();pool.join()
         catalog.attrs.update(
             complete=True,
             coordinate_status="array frame is unconfirmed relative to ENU; celestial conversion is illustrative only",

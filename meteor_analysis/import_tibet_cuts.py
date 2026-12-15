@@ -1,5 +1,6 @@
 """Index received MATLAB cuts for the existing Tibet analysis, without redetection."""
 import argparse
+import datetime as dt
 from collections import defaultdict
 from pathlib import Path
 import zlib
@@ -53,17 +54,21 @@ def main():
     if a.output.exists():
         raise FileExistsError(a.output)
     a.output.mkdir(parents=True)
-    records, errors, checksums = [], [], {}
+    records, errors, checksums, metadata_errors = [], [], {}, []
     geometry = None
     signatures = set()
     for path in sorted(a.input.rglob("event_*.h5")):
         path = path.resolve()
         try:
             if path.parent not in checksums:
-                c = loadmat(path.parent / "catalogue.mat", simplify_cells=True)["result"]
-                files = np.atleast_1d(c.get("event_files", [])).reshape(-1)
-                sums = np.atleast_1d(c.get("event_checksums", [])).reshape(-1)
-                checksums[path.parent] = dict(zip(map(str, files), map(int, sums)))
+                checksums[path.parent] = {}
+                try:
+                    c = loadmat(str(path.parent / "catalogue.mat"), simplify_cells=True)["result"]
+                    files = np.atleast_1d(c.get("event_files", [])).reshape(-1)
+                    sums = np.atleast_1d(c.get("event_checksums", [])).reshape(-1)
+                    checksums[path.parent] = dict(zip(map(str, files), map(int, sums)))
+                except Exception as exc:
+                    metadata_errors.append((str(path.parent),str(exc)))
             expected = checksums[path.parent].get(path.name)
             checksum = zlib.adler32(path.read_bytes()) & 0xffffffff
             if expected is not None and checksum != expected:
@@ -105,6 +110,7 @@ def main():
                     np.testing.assert_array_equal(np.asarray(h["geometry/membership"]).T, geometry["membership"])
             records.append(dict(name=f"event_{len(records):05d}", path=path, tx=tx, fs=cut["fs"],
                                 frequency=cut["frequency"], head_like=head_like, points=n,
+                                first_time_us=int(d["tx_time_us"][0]),
                                 median_radial_velocity_mps=speed, coarse_range_rate_mps=slope,
                                 expected_adler32=expected, received_adler32=checksum))
         except Exception as exc:
@@ -124,6 +130,9 @@ def main():
         bad = h.create_group("errors")
         for i, (path, reason) in enumerate(errors):
             g = bad.create_group(str(i)); g.attrs.update(path=path, reason=reason)
+        missing=h.create_group("catalogue_metadata_errors")
+        for i,(path,reason) in enumerate(metadata_errors):
+            missing.create_group(str(i)).attrs.update(path=path,reason=reason)
         h.attrs.update(readable_events=len(records), unreadable_events=len(errors),
                        purpose="format adapter and work inventory; no redetection; original voltages untouched")
     groups = defaultdict(list)
@@ -132,6 +141,13 @@ def main():
     create_group(a.output / "calibration", records, geometry, [0., 0.])
     for tx, rows in groups.items():
         create_group(a.output / f"beam_{tx[0]}_{tx[1]}", rows, geometry, uv(*tx, rows[0]["frequency"]))
+    hourly=defaultdict(list)
+    for record in records:
+        hour=dt.datetime.fromtimestamp(record["first_time_us"]/1e6,dt.timezone.utc).strftime("%Y%m%dT%H")
+        hourly[(hour,record["tx"])].append(record)
+    (a.output/"hourly").mkdir()
+    for (hour,tx),rows in hourly.items():
+        create_group(a.output/"hourly"/f"{hour}_beam_{tx[0]}_{tx[1]}",rows,geometry,uv(*tx,rows[0]["frequency"]))
     pilot = [r for r in records if any(s in str(r["path"]) for s in a.pilot_source)]
     if pilot:
         if len({r["tx"] for r in pilot}) != 1:
