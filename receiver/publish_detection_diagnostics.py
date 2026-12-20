@@ -7,6 +7,12 @@ import subprocess
 import time
 import h5py
 
+# The web directory is an SMB share. Archive mode tries to preserve Unix
+# permissions there and fails before the temporary file can be renamed.
+# Keep atomic rsync replacement, compression and the satellite link limit.
+RSYNC = ['rsync', '-rz', '--bwlimit=1', '--timeout=90']
+
+
 def publish(root, output, destination):
     files=sorted(root.glob('20??????/frame-*.json'),key=lambda p:int(p.stem[6:]),reverse=True)[:30]
     event_name=None
@@ -50,7 +56,7 @@ def publish(root, output, destination):
         if done.get(file.name)!=stamp:
             pending.write_text(json.dumps({'file':file.name}))
             try:
-                subprocess.run(['rsync','-az','--partial','--partial-dir=.pansy-partial','--bwlimit=1','--timeout=90',str(file),destination],check=True,timeout=240)
+                subprocess.run([*RSYNC,'--partial','--partial-dir=.pansy-partial',str(file),destination],check=True,timeout=240)
             except subprocess.SubprocessError as error:
                 print('Diagnostic transfer retained for retry:',error,flush=True)
                 break
@@ -76,13 +82,13 @@ def publish(root, output, destination):
                 if name in h.attrs:health[name]=float(h.attrs[name])
             if 'reason' in h.attrs:health['reason']=str(h.attrs['reason'])
     index.write_text(json.dumps(dict(generated_unix_s=time.time(),sampler=sampler,health=health,mode=('Production supplemental radial detector' if health['supplement_enabled'] else 'Live isolated radial-detector comparison; established production detector'),frames=frames),separators=(',',':')))
-    subprocess.run(['rsync','-az','--bwlimit=1','--timeout=90',str(index),destination],check=True,timeout=180)
+    subprocess.run([*RSYNC,str(index),destination],check=True,timeout=180)
     overview=output/'overview.json'
     last_overview=overview.stat().st_mtime if overview.exists() else 0
     if time.time()-last_overview>300:
         try:
             subprocess.run([str(binaries/'search_diagnostic-x86_64'),'/media/analysis/metadata',str(Path.home()/'.local/state/pansy_receiver'),str(overview)],check=True,timeout=45)
-            subprocess.run(['rsync','-az','--bwlimit=1','--timeout=90',str(overview),destination],check=True,timeout=180)
+            subprocess.run([*RSYNC,str(overview),destination],check=True,timeout=180)
         except (OSError,subprocess.SubprocessError) as error:
             print('Search overview refresh delayed:',error,flush=True)
     print(f'DIAGNOSTICS_PUBLISHED frames={len(frames)} latest={frames[0]["epoch_unix_s"]}',flush=True)
