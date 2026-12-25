@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {transferSummary,transferState,age,newestFirst} from './transfer.mjs';
+const iso='2026-12-25T09:00:00Z',now=Date.parse(iso);
+const row={channel:'tx',rsync_active:true,last_rsync_exit_code:30,newest_entry_utc:iso};
+const report={generated_utc:iso,channels:[row]};
+assert.equal(transferState(row),'Timed out (30) · retry active');
+assert.equal(age(iso,now+73*60000),'1 h 13 min');
+assert.equal(transferSummary(report,null,now).warning,true);
+assert.match(transferSummary(report,null,now+16*60000).text,/Report delayed/);
+const older={generated_utc:'2026-12-25T08:55:00Z',channels:[{...row,newest_entry_utc:'2026-12-25T08:30:00Z'}]};
+assert.match(transferSummary(report,older,now).text,/1 channel advanced/);
+assert.equal(newestFirst([{epoch_unix_s:2},{epoch_unix_s:10}])[0].epoch_unix_s,10);

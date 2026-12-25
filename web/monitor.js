@@ -1,3 +1,4 @@
+import {age as dataAge,transferState,transferSummary,newestFirst} from './transfer.mjs';
 import {beamContours} from './meteor_beam_contours.mjs';
 import {InteractiveSeriesPlot,PlotControlGroup} from './lib/interactive_series.js?v=mobile-1';
 import {monitorHealth} from './health.mjs';
@@ -12,8 +13,9 @@ const utc=t=>new Date(t*1000).toISOString().replace('T',' ').slice(0,19)+' UTC';
 function message(id,text){$(id).textContent=text;}
 function freshness(){
  if(!telemetry||!Number.isFinite(telemetry.generated_unix_s))return;
+ const mf=telemetry.freshness?.['Matched filter'];
  const age=Date.now()/1000-telemetry.generated_unix_s,raw=telemetry.freshness?.Raw,rawAge=Date.now()/1000-raw;
- message('freshness',`Source telemetry ${utc(telemetry.generated_unix_s)} · raw voltage ${Number.isFinite(rawAge)?Math.max(0,rawAge).toFixed(0)+' s old':'unavailable'}${age>1800?' · telemetry delayed':''}${checkingTelemetry?' · checking for updates…':''}${telemetryError?' · '+telemetryError:''}`);
+ message('freshness',`Source telemetry ${utc(telemetry.generated_unix_s)} · raw voltage ${Number.isFinite(rawAge)?Math.max(0,rawAge).toFixed(0)+' s old':'unavailable'}${Number.isFinite(mf)?' · matched filter through '+utc(mf):''}${age>1800?' · telemetry delayed':''}${checkingTelemetry?' · checking for updates…':''}${telemetryError?' · '+telemetryError:''}`);
  $('freshness').classList.toggle('stale',!!telemetryError||age>1800||!Number.isFinite(raw)||rawAge>600);
 }
 function snapshot(name){try{return JSON.parse(sessionStorage.getItem('pansy-monitor-v2:'+name)||'null');}catch{return null;}}
@@ -102,14 +104,38 @@ async function refreshOperations(){
   message('healthSummary',inactive?`${inactive} services not active`:'all services active');$('healthSummary').className=inactive?'bad':'ok';
   table($('diskStatus'),['Disk','Used','Free (GiB)','Health'],ops.disks.map(d=>[d.path,d.used_percent?.toFixed(1)+'%',d.free_bytes==null?'Unavailable':(d.free_bytes/2**30).toFixed(1),d.error?'Unknown':d.critical?'CRITICAL ≥95%':d.warning?'Warning ≥80%':'OK']));
  }catch(error){message('operationsStatus',`Operations refresh delayed: ${error.message}`);}
- try{const backup=await json('./status.json');
-  const description=document.createElement('p');description.textContent=`Backup report ${backup.generated_utc||'undated'}`;
-  const remote=document.createElement('div'),mirror=document.createElement('div');
-  $('backupStatus').replaceChildren(description,remote,mirror);
-  const rows=channels=>(channels||[]).map(c=>[c.channel,c.latest_file_date||'Unavailable',c.rsync_active?'Transferring':String(c.last_rsync_exit_code??'Unknown')]);
-  table(remote,['Source metadata channel','Latest UTC day','Transfer exit/state'],rows(backup.channels));
-  table(mirror,['Mirror metadata channel','Latest UTC day','Transfer exit/state'],rows(backup.local_mirror?.channels));
- }catch(error){message('backupStatus',`Backup report unavailable: ${error.message}`);}
+}
+let lastBackup=snapshot('backup'),priorBackup;
+const stamp=iso=>Number.isFinite(Date.parse(iso))?utc(Date.parse(iso)/1000):'Unavailable';
+function renderBackup(backup){
+ const channels=backup.channels||[],summary=transferSummary(backup,priorBackup);
+ message('transferSummary',summary.text);
+ $('transferSummary').parentElement.classList.toggle('warning',summary.warning);
+ $('transferChannels').replaceChildren(...channels.map(c=>{
+  const item=document.createElement('div'),label=document.createElement('strong'),status=document.createElement('span');
+  label.textContent=({simple_meteor_fit:'Fits',cut:'Cutouts',tx:'TX'}[c.channel]||c.channel);
+  status.textContent=dataAge(c.newest_entry_utc)+' old';
+  item.title=stamp(c.newest_entry_utc)+' · '+transferState(c);
+  item.className=Number(c.last_rsync_exit_code??c.last_recorded_rsync_exit_code)>0?'failed':'';
+  item.append(label,status);return item;
+ }));
+ const description=document.createElement('p');description.textContent='Latest metadata records on Revontuli · report '+stamp(backup.generated_utc)+'. Record times refer to observations. A running process alone does not confirm delivery.';
+ const remote=document.createElement('div'),mirror=document.createElement('div');
+ remote.className=mirror.className='table-wrap';
+ $('backupStatus').replaceChildren(description,remote,mirror);
+ table(remote,['Channel','Newest on Revontuli','Data age','Last attempt ended','Result / current activity'],channels.map(c=>[c.channel,stamp(c.newest_entry_utc),dataAge(c.newest_entry_utc),stamp(c.last_rsync_finished),transferState(c)]));
+ table(mirror,['Channel','Newest on URDR','Data age'],(backup.local_mirror?.channels||[]).map(c=>[c.channel,stamp(c.mirror_newest_entry_utc),dataAge(c.mirror_newest_entry_utc)]));
+}
+async function refreshBackup(){
+ try{
+  const backup=await json('./status.json');
+  if(lastBackup?.generated_utc!==backup.generated_utc)priorBackup=lastBackup;
+  lastBackup=backup;saveSnapshot('backup',backup);renderBackup(backup);
+ }catch(error){
+  if(lastBackup)renderBackup(lastBackup);
+  $('transferSummary').parentElement.classList.add('warning');
+  message('transferSummary','Transfer report unavailable · '+error.message+(lastBackup?' · showing last report from '+stamp(lastBackup.generated_utc):''));
+ }
 }
 async function refreshHistory(){
  try{
@@ -124,7 +150,7 @@ function renderHealth(){
  const health=monitorHealth(operations,telemetry);
  const key=JSON.stringify(health);if(key===lastHealth)return;lastHealth=key;
  $('systemHealth').dataset.state=health.state;
- message('overallHealth',({ok:'SYSTEM OK',bad:'ACTION REQUIRED',warn:'CHECK DISK HEADROOM',unknown:'HEALTH NOT FULLY CONFIRMED'})[health.state]);
+ message('overallHealth',({ok:'RECEIVER OK',bad:'ACTION REQUIRED',warn:'CHECK DISK HEADROOM',unknown:'HEALTH NOT FULLY CONFIRMED'})[health.state]);
  $('healthItems').replaceChildren(...health.items.map(item=>{const node=document.createElement('div');node.className='health-item';node.dataset.state=item.state;const label=document.createElement('strong'),detail=document.createElement('span');label.textContent=`${item.label}: ${item.state==='bad'?'FAULT':item.state==='warn'?'WARNING':item.state==='unknown'?'UNKNOWN':'OK'}`;detail.textContent=item.detail;node.append(label,detail);return node;}));
 }
 let maximized;
@@ -143,17 +169,17 @@ function clock(){message('utc',utc(Date.now()/1000));freshness();renderHealth();
 // Failures in one feed must not prevent the remaining independent panels.
 let refreshing=false;
 async function refresh(){if(refreshing)return;refreshing=true;$('refresh').disabled=true;
- try{await Promise.allSettled([refreshRTI(),refreshNoise(),refreshTelemetry(),refreshOperations(),refreshHistory(),refreshDetectionDiagnostics(),refreshDetectionOverview(),refreshMeteorPositions()]);}
+ try{await Promise.allSettled([refreshRTI(),refreshNoise(),refreshTelemetry(),refreshOperations(),refreshBackup(),refreshHistory(),refreshDetectionDiagnostics(),refreshDetectionOverview(),refreshMeteorPositions()]);}
  finally{refreshing=false;$('refresh').disabled=false;if(!document.body.dataset.initialReadyMs)document.body.dataset.initialReadyMs=String(Math.round(performance.now()));}}
 $('refresh').onclick=()=>void refresh();
-void refresh();setInterval(()=>void refresh(),300_000);
+
 
 let detectionIndex,detectionPacket,detectionSelected='',followLatestEcho=true;
 const decisions=['Unresolved','Stationary-compatible','Phase-inconsistent','Radial head candidate','Angular head candidate'];
 async function refreshDetectionDiagnostics(){
  try{
   detectionIndex=await json('detection/index.json');
-  const frames=detectionIndex.frames||[];
+  const frames=newestFirst(detectionIndex.frames||[]);
   if(!frames.length)throw Error('No completed diagnostic samples have arrived');
   if(followLatestEcho||!frames.some(f=>f.file===detectionSelected))detectionSelected=frames[0].file;
   $('detectionFrame').replaceChildren(...frames.map(f=>{const o=document.createElement('option');o.value=f.file;o.textContent=utc(f.epoch_unix_s)+(f.recovered_event?' · supplemental example':'');o.selected=f.file===detectionSelected;return o;}));
@@ -167,6 +193,7 @@ async function loadDetectionFrame(){
  const packet=await json('detection/'+file);
  if(file!==detectionSelected||!isEchoView())return;
  detectionPacket=packet;
+ showDownload(file);
  if(detectionPacket.epoch_unix_s!==previous){
   const head=detectionPacket.proposals.find(p=>p.published_match===true&&p.decision===3);
   if(head?.points.length){
@@ -206,18 +233,18 @@ async function drawDetectionFrame(){
   field:{x:d.x,y:d.y,values,limits:d.background_limits_db,palette:'gray_r',missing_color:'#e1e9ef',label:'Power above background (dB)'}
  });
  const saved=(d.published_tracks||[]).filter(track=>track.some(p=>p[2]===beam)).length;
- const age=Date.now()/1000-detectionIndex.generated_unix_s;
+ const age=Date.now()/1000-d.epoch_unix_s;
  const enabled=detectionIndex.health?.supplement_enabled;
  const mode=typeof enabled==='boolean'?`The live feed reports the supplement ${enabled?'enabled':'disabled'}.`:'Production detector status unavailable.';
  message('detectionMode',age>900?'Production detector status is delayed.':mode);
  const state=!b.coverage.some(Boolean)?'No sampled pulses in this beam':saved?`${saved} saved detection trace${saved===1?'':'s'} in this beam`:'No saved detection in this beam';
- message('detectionStatus',`${utc(d.epoch_unix_s)} · ${state}${age>900?' · Echo feed delayed':''}`);
+ message('detectionStatus',`${utc(d.epoch_unix_s)} · ${state}${followLatestEcho&&age>900?' · Latest sample delayed':''}`);
  const status=(match,complete)=>match===true?'Saved':match===false?(complete?'No match':'Pending'):'Not checked';
  table($('detectionDecisions'),['Proposal','Selector decision','Pulses','Peak SNR (dB)','Radial velocity (km/s)','Moving / stationary range error (km)','Phase prediction','Detection match','Voltage cut','Saved fit overlap'],shown.map(p=>[String(p.id),decisions[p.decision],String(p.points.length),p.peak_excess_db?.toFixed(1)??'—',p.radial_km_s?.toFixed(1)??'—',`${p.range_error_km?.toFixed(3)??'—'} / ${p.stationary_range_error_km?.toFixed(3)??'—'}`,p.phase_prediction?.toFixed(3)??'—',status(p.published_match,d.grouping_completed),status(p.cut_match,d.cutting_completed),p.fit_match===false&&d.fitting_completed&&p.passes_fit_peak_gate===false?'Below 13.01 dB precheck':status(p.fit_match,d.fitting_completed)]));
 }
 $('detectionFrame').onchange=()=>{
  detectionSelected=$('detectionFrame').value;
- followLatestEcho=false;
+ followLatestEcho=detectionSelected===newestFirst(detectionIndex.frames)[0]?.file;
  void loadDetectionFrame().catch(e=>message('detectionStatus',e.message));
 };
 for(const id of ['detectionBeam','detectionLayer']){
@@ -226,11 +253,20 @@ for(const id of ['detectionBeam','detectionLayer']){
 const isEchoView=()=>$('detectionView').value==='echo';
 const modeCaption='Darker cells show stronger search peaks. Blue-gray marks times without valid search pulses. Each blue dot marks the middle displayed pulse of one saved detection.';
 let modePacket;
+function showDownload(file){
+ $('mfDownload').href='detection/'+file;
+ $('mfDownload').hidden=false;
+}
 async function refreshDetectionOverview(){
+ if(isEchoView())return;
+ const view=$('detectionView').value,file=view==='live'?'overview.json':'mesomode.json';
  try{
-  modePacket=await json('detection/mesomode.json');
+  const packet=await json('detection/'+file);
+  if(view!==$('detectionView').value)return;
+  modePacket=packet;
   await drawDetectionOverview();
- }catch(error){message('detectionOverviewStatus',`Mesomode overview delayed: ${error.message}`);}
+  if(view===$('detectionView').value)showDownload(file);
+ }catch(error){if(view===$('detectionView').value)message('detectionOverviewStatus','Matched-filter view delayed · '+error.message);}
 }
 async function drawDetectionOverview(){
  const d=modePacket;if(!d||isEchoView())return;
@@ -256,18 +292,21 @@ async function drawDetectionOverview(){
   field:{x:d.x,y:d.y,values,limits:[d.display_floor_db,20],palette:'gray_r',missing_color:'#e1e9ef',label:'Search peak above background (dB)'}
  });
  const seconds=d.end_unix_s-d.epoch_unix_s;
- const delay=Date.now()/1000-d.end_unix_s>900?' · Latest available interval is over 15 min old':'';
+ const delay=' · '+dataAge(new Date(d.end_unix_s*1000).toISOString())+' old'+(d.represented_pulses?' · '+d.represented_pulses.toLocaleString()+' pulses':'');
+ $('detectionOverviewStatus').classList.toggle('stale',Date.now()/1000-d.end_unix_s>900);
  message('detectionOverviewStatus',`${utc(d.epoch_unix_s)} to ${utc(d.end_unix_s).slice(11)} · ${seconds.toFixed(1)} s · ${points.length} saved detections in view${delay}`);
 }
 $('detectionOverviewBeam').onchange=()=>void drawDetectionOverview().catch(e=>message('detectionOverviewStatus',e.message));
 $('detectionView').onchange=()=>{
  const echo=isEchoView();
+ modePacket=null;$('mfDownload').hidden=true;
  for(const id of ['detectionEchoControls','detectionStatus','detectionReview'])$(id).hidden=!echo;
  for(const id of ['detectionOverviewControls','detectionOverviewStatus'])$(id).hidden=echo;
  message('detectionCaption',echo?'Darker echoes are stronger. Blue-gray bands mark times with no sampled pulse in this beam.':modeCaption);
  const id=echo?'detectionStatus':'detectionOverviewStatus';
  plots.get('detectionOriginal')?.reset();
- const target=echo?(detectionSelected?loadDetectionFrame():refreshDetectionDiagnostics()):drawDetectionOverview();
+ message(id,'Loading…');
+ const target=echo?(detectionSelected?loadDetectionFrame():refreshDetectionDiagnostics()):refreshDetectionOverview();
  void target.catch(e=>message(id,e.message));
 };
 
@@ -286,3 +325,11 @@ async function refreshMeteorPositions(){
   message('meteorPositionsStatus',`${utc(d.start_unix_s)} to ${utc(d.end_unix_s)} · ${d.points.length} saved fits${delay}`);
  }catch(error){message('meteorPositionsStatus',`Meteor positions unavailable: ${error.message}`);}
 }
+
+$('latestMF').onclick=()=>{$('detectionView').value='live';$('detectionView').onchange();};
+$('latestEcho').onclick=()=>{
+ followLatestEcho=true;detectionSelected='';$('detectionView').value='echo';$('detectionView').onchange();
+};
+void refresh();
+setInterval(()=>void refresh(),300_000);
+setInterval(()=>{if(!document.hidden&&!refreshing)void refreshBackup();},60_000);

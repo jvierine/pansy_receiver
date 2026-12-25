@@ -92,7 +92,8 @@ def publish(metadata, state, output, destination):
     def transfer(name, packet):
         path = output / name
         atomic_json(path, packet)
-        subprocess.run(["rsync", "-az", "--checksum", "--bwlimit=1", "--timeout=90", str(path),
+        # The public SMB share rejects Unix permission and timestamp changes.
+        subprocess.run(["rsync", "-rz", "--checksum", "--bwlimit=1", "--timeout=90", str(path),
                         destination], check=True, timeout=210)
 
     try:

@@ -16,3 +16,11 @@ table{border-collapse:collapse;width:100%;font-size:.8rem;margin:8px 0}td,th{tex
 @media(max-width:550px){header{gap:8px}nav{margin:0}.event-grid,.maximized .event-grid{grid-template-columns:1fr}.health-items{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:7px}main{padding:6px;gap:7px}.rustplotlib-controls span{flex-basis:100%}.card.maximized{inset:2px}.maximized .card-top{top:-7px}}
 
 #detectionEchoControls[hidden]{display:none}
+.flow{border:1px solid var(--line);border-left:4px solid #167a61;border-radius:5px;padding:10px;background:white;min-width:0}
+.flow.warning{border-left-color:#b07700}.flow.warning p,.flow .failed span{color:#8b4600}
+.flow p{margin:3px 0 8px;font-size:.86rem}.flow a,.mfLinks a{color:#0056a0;font-size:.84rem}
+#transferChannels{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:5px}
+#transferChannels div{background:#f0f5f8;padding:6px 9px;font-size:.82rem;border-radius:4px}
+#transferChannels strong,#transferChannels span{display:block}#transferChannels strong{text-transform:capitalize}
+#transferChannels .failed{background:#fff4dd}.mfLinks{margin:6px 0;justify-content:flex-start;flex-wrap:wrap}
+#backupDetails{scroll-margin-top:70px}#backupStatus .table-wrap{overflow:auto}#backupStatus td{white-space:nowrap}
