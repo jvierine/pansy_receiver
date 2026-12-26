@@ -2,7 +2,7 @@ import {age as dataAge,transferState,transferSummary,newestFirst} from './transf
 import {beamContours} from './meteor_beam_contours.mjs';
 import {InteractiveSeriesPlot,PlotControlGroup} from './lib/interactive_series.js?v=mobile-1';
 import {monitorHealth} from './health.mjs';
-import {zenithTemperature,fitCharts,phaseChart,rawChart,meteorCharts,rtiChart,latencyChart,detectionHistory} from './monitor_data.mjs?v=restore-2';
+import {detectionField,detectionColor,detectionScale,zenithTemperature,fitCharts,phaseChart,rawChart,meteorCharts,rtiChart,latencyChart,detectionHistory} from './monitor_data.mjs?v=restore-2';
 const $=id=>document.getElementById(id),plots=new Map(),pending=new Map();
 let telemetry,operations,rti,chosenDay='',manifest,followLive=true;
 const cardControls=new Map();
@@ -24,7 +24,8 @@ async function json(url){const controller=new AbortController(),timer=setTimeout
 async function draw(id,spec){
  const height=plotHeight(id),controls=cardControls.get($(id).closest('.card'));
  if(!plots.has(id)){
-  if(!pending.has(id))pending.set(id,InteractiveSeriesPlot.mount($(id),spec,{height,controls}).then(p=>{plots.set(id,p);return p;}).finally(()=>pending.delete(id)));
+  if(!pending.has(id))pending.set(id,InteractiveSeriesPlot.mount($(id),spec,{height,controls}).then(p=>{if(id==='detectionOriginal')attachSavedCells(p);
+   plots.set(id,p);return p;}).finally(()=>pending.delete(id)));
   await pending.get(id);
  }
  plots.get(id).setSpec(spec);
@@ -251,7 +252,42 @@ for(const id of ['detectionBeam','detectionLayer']){
  $(id).onchange=()=>void drawDetectionFrame().catch(e=>message('detectionStatus',e.message));
 }
 const isEchoView=()=>$('detectionView').value==='echo';
-const modeCaption='Darker cells show stronger search peaks. Blue-gray marks times without valid search pulses. Each blue dot marks the middle displayed pulse of one saved detection.';
+// Paint into the Rustplotlib canvas after every render, including navigation,
+ // resize and changes to the grayscale limits. The saved scale stays calibrated.
+function attachSavedCells(plot){
+ const drawBase=plot.draw.bind(plot);
+ plot.draw=()=>{drawBase();paintSavedCells(plot);};
+ paintSavedCells(plot);
+}
+function paintSavedCells(plot){
+ const {savedCells,field}=plot.spec;
+ if(!savedCells?.length)return;
+ const [x0,y0,x1,y1]=plot.viewport.bounds();
+ const [left,top,width,height]=plot.rect;
+ const {x,y}=field,ctx=plot.canvas.getContext('2d');
+ const ratio=Math.min(devicePixelRatio||1,2);
+ const px=i=>Math.round(ratio*(left+width*((x[i]-x[0])/(x.at(-1)-x[0])-x0)/(x1-x0)));
+ const py=i=>Math.round(ratio*(top+height*(y1-(y[i]-y[0])/(y.at(-1)-y[0]))/(y1-y0)));
+ ctx.save();
+ ctx.resetTransform();
+ ctx.beginPath();
+ ctx.rect(left*ratio,top*ratio,width*ratio,height*ratio);
+ ctx.clip();
+ for(const [c,r,v] of savedCells){
+  const l=px(c),t=py(r+1);
+  ctx.fillStyle=detectionColor(v);
+  ctx.fillRect(l,t,Math.max(1,px(c+1)-l),Math.max(1,py(r)-t));
+ }
+ ctx.restore();
+}
+const modeCaption=$('detectionCaption').textContent;
+const key=$('detectionKey');
+for(const [db] of detectionScale){
+ const item=document.createElement('span'),chip=document.createElement('i');
+ chip.style.cssText='display:inline-block;width:1.3em;height:.8em;margin:0 .3em 0 .8em;background:'+detectionColor(db);
+ item.append(chip,String(db)+(db===40?'+':''));
+ key.append(item);
+}
 let modePacket;
 function showDownload(file){
  $('mfDownload').href='detection/'+file;
@@ -271,30 +307,17 @@ async function refreshDetectionOverview(){
 async function drawDetectionOverview(){
  const d=modePacket;if(!d||isEchoView())return;
  const selected=$('detectionOverviewBeam').value;
- const beams=d.beams.filter(b=>selected==='all'||String(b.beam)===selected);
- const nx=d.x.length-1,nr=d.y.length-1,values=new Array(nx*nr).fill(null);
- for(let c=0;c<nx;c++){
-  if(beams.some(b=>b.coverage[c]))for(let r=0;r<nr;r++)values[r*nx+c]=d.display_floor_db;
- }
- for(const b of beams)for(const [c,r,v] of b.cells){
-  const i=r*nx+c;
-  values[i]=Math.max(values[i]??d.display_floor_db,v);
- }
- const points=[];
- for(const track of d.published_tracks){
-  const inBeam=track.filter(p=>p[1]>=d.y[0]&&p[1]<=d.y.at(-1)&&(selected==='all'||String(p[2])===selected));
-  if(inBeam.length)points.push(inBeam[Math.floor(inBeam.length/2)].slice(0,2));
- }
+ const {values,cells,count}=detectionField(d,selected);
  await draw('detectionOriginal',{
   bounds:[d.x[0],d.y[0],d.x.at(-1),d.y.at(-1)],xlabel:'Time (UTC)',ylabel:'Slant range (km)',
   utc_origin_seconds:d.epoch_unix_s,
-  series:points.length?[{name:'Saved detections',color:'#006bd6',line:false,radius:3.5,points}]:[],
+  series:[],savedCells:cells,
   field:{x:d.x,y:d.y,values,limits:[d.display_floor_db,20],palette:'gray_r',missing_color:'#e1e9ef',label:'Search peak above background (dB)'}
  });
  const seconds=d.end_unix_s-d.epoch_unix_s;
  const delay=' · '+dataAge(new Date(d.end_unix_s*1000).toISOString())+' old'+(d.represented_pulses?' · '+d.represented_pulses.toLocaleString()+' pulses':'');
  $('detectionOverviewStatus').classList.toggle('stale',Date.now()/1000-d.end_unix_s>900);
- message('detectionOverviewStatus',`${utc(d.epoch_unix_s)} to ${utc(d.end_unix_s).slice(11)} · ${seconds.toFixed(1)} s · ${points.length} saved detections in view${delay}`);
+ message('detectionOverviewStatus',`${utc(d.epoch_unix_s)} to ${utc(d.end_unix_s).slice(11)} · ${seconds.toFixed(1)} s · ${count} saved detections in view${delay}`);
 }
 $('detectionOverviewBeam').onchange=()=>void drawDetectionOverview().catch(e=>message('detectionOverviewStatus',e.message));
 $('detectionView').onchange=()=>{
@@ -302,6 +325,7 @@ $('detectionView').onchange=()=>{
  modePacket=null;$('mfDownload').hidden=true;
  for(const id of ['detectionEchoControls','detectionStatus','detectionReview'])$(id).hidden=!echo;
  for(const id of ['detectionOverviewControls','detectionOverviewStatus'])$(id).hidden=echo;
+ key.hidden=echo;
  message('detectionCaption',echo?'Darker echoes are stronger. Blue-gray bands mark times with no sampled pulse in this beam.':modeCaption);
  const id=echo?'detectionStatus':'detectionOverviewStatus';
  plots.get('detectionOriginal')?.reset();

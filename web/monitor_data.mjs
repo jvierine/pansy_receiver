@@ -150,3 +150,60 @@ export function rtiData(manifest){
   return {x,y:axisEdges(geom.altitude_km[beam]),z};
  });
 }
+
+// The packet contains bin edges, including a possibly shortened last time bin.
+function bin(edges,value){
+ if(!(value>=edges[0] && value<edges.at(-1)))return -1;
+ let lo=0,hi=edges.length-1;
+ while(hi-lo>1){
+  const mid=(lo+hi)>>1;
+  if(edges[mid]<=value)lo=mid;else hi=mid;
+ }
+ return lo;
+}
+export function detectionField(d,selected){
+ const nx=d.x.length-1,nr=d.y.length-1,values=new Array(nx*nr).fill(null);
+ const wanted=new Map(),saved=new Map();
+ let count=0;
+ for(const b of d.beams){
+  if(selected!=='all'&&String(b.beam)!==selected)continue;
+  wanted.set(b.beam,new Set());
+  for(let c=0;c<nx;c++)if(b.coverage[c]){
+   for(let r=0;r<nr;r++)values[r*nx+c]=d.display_floor_db;
+  }
+ }
+ for(const track of d.published_tracks){
+  let visible=false;
+  for(const [time,range,beam] of track){
+   if(!wanted.has(beam))continue;
+   const c=bin(d.x,time),r=bin(d.y,range);
+   if(c<0||r<0)continue;
+   wanted.get(beam).add(r*nx+c);
+   visible=true;
+  }
+  if(visible)count++;
+ }
+ for(const b of d.beams){
+  const mask=wanted.get(b.beam);
+  if(!mask)continue;
+  for(const [c,r,v] of b.cells){
+   const i=r*nx+c;
+   values[i]=Math.max(values[i]??d.display_floor_db,v);
+   // A stronger unrelated peak in another beam must not color this detection.
+   if(mask.has(i))saved.set(i,Math.max(saved.get(i)??-Infinity,v));
+  }
+ }
+ // Strongest last when multiple cells map to the same screen pixel.
+ const cells=Array.from(saved,([i,v])=>[i%nx,Math.floor(i/nx),v]).sort((a,b)=>a[2]-b[2]);
+ return {values,cells,count};
+}
+export const detectionScale=[[5,[0,191,216]],[15,[0,91,255]],[25,[157,0,209]],[35,[224,0,45]],[40,[255,101,0]]];
+export function detectionColor(db){
+ for(let i=1;i<detectionScale.length;i++){
+  const [a,left]=detectionScale[i-1],[b,right]=detectionScale[i];
+  if(db<=b||i===detectionScale.length-1){
+   const t=Math.max(0,Math.min(1,(db-a)/(b-a)));
+   return 'rgb('+left.map((v,j)=>Math.round(v+(right[j]-v)*t)).join(',')+')';
+  }
+ }
+}

@@ -3,10 +3,10 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PANSY Receiver Monitor</title>
 <link rel="icon" href="favicon.svg"><link rel="stylesheet" href="assets/monitor.543090408c050959.css">
-<link rel="modulepreload" href="assets/monitor.72ae472f9ac7356c.js">
+<link rel="modulepreload" href="assets/monitor.1bd6554798bd40a0.js">
 <link rel="modulepreload" href="pkg/releases/b176bfd865b75a9a/rustplotlib_web.js">
 <link rel="preload" href="pkg/releases/b176bfd865b75a9a/rustplotlib_web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
-<script type="module" src="assets/monitor.72ae472f9ac7356c.js"></script>
+<script type="module" src="assets/monitor.1bd6554798bd40a0.js"></script>
 </head><body>
 <header><div><h1>PANSY Receiver Monitor</h1><p>Syowa, Antarctica · <span id="utc">UTC</span></p></div>
 <nav><a href="/rvd/">PMSE Explorer ↗</a><a href="#operations">Operations</a><button id="refresh" type="button">Refresh</button></nav>
@@ -26,8 +26,9 @@
 <p id="detectionOverviewStatus" class="caption" role="status">Loading the latest matched-filter output…</p>
 <div id="detectionEchoControls" class="heading" hidden><label>Sample <select id="detectionFrame" aria-label="Echo sample"></select></label><label>Beam <select id="detectionBeam" aria-label="Detection beam"><option value="0">Zenith</option><option value="1">North</option><option value="2">East</option><option value="3">South</option><option value="4">West</option></select></label><label>Show <select id="detectionLayer" aria-label="Detection overlays"><option value="saved">Saved detections</option><option value="heads">Saved + supplemental candidates</option><option value="all">All proposals</option></select></label></div>
 <p id="detectionStatus" class="caption" role="status" hidden>Loading echo sample…</p>
+<div id="detectionKey" class="caption">Saved meteor · peak SNR (dB)</div>
 <div id="detectionOriginal" class="plot"></div>
-<p id="detectionCaption" class="caption">Darker cells show stronger search peaks. Blue-gray marks times without valid search pulses. Each blue dot marks the middle displayed pulse of one saved detection.</p>
+<p id="detectionCaption" class="caption">Colored cells trace saved meteors. Gray shows other search peaks. Blue-gray marks times without valid search pulses.</p>
 <details id="detectionReview" hidden><summary>Review detector decisions</summary>
 <p class="caption">Blue marks saved detections. Orange marks supplemental head candidates, and purple marks other supplemental proposals. A saved match indicates overlap with the production record. Production records can include both detectors.</p>
 <p id="detectionMode" class="caption"></p>
