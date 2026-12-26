@@ -163,39 +163,58 @@ function bin(edges,value){
 }
 export function detectionField(d,selected){
  const nx=d.x.length-1,nr=d.y.length-1,values=new Array(nx*nr).fill(null);
- const wanted=new Map(),saved=new Map();
- let count=0;
+ const peaks=new Map(),saved=new Map(),groups=[];
  for(const b of d.beams){
   if(selected!=='all'&&String(b.beam)!==selected)continue;
-  wanted.set(b.beam,new Set());
+  const beam=new Map();
+  peaks.set(b.beam,beam);
   for(let c=0;c<nx;c++)if(b.coverage[c]){
    for(let r=0;r<nr;r++)values[r*nx+c]=d.display_floor_db;
   }
- }
- for(const track of d.published_tracks){
-  let visible=false;
-  for(const [time,range,beam] of track){
-   if(!wanted.has(beam))continue;
-   const c=bin(d.x,time),r=bin(d.y,range);
-   if(c<0||r<0)continue;
-   wanted.get(beam).add(r*nx+c);
-   visible=true;
-  }
-  if(visible)count++;
- }
- for(const b of d.beams){
-  const mask=wanted.get(b.beam);
-  if(!mask)continue;
   for(const [c,r,v] of b.cells){
    const i=r*nx+c;
    values[i]=Math.max(values[i]??d.display_floor_db,v);
-   // A stronger unrelated peak in another beam must not color this detection.
-   if(mask.has(i))saved.set(i,Math.max(saved.get(i)??-Infinity,v));
+   beam.set(i,v);
   }
  }
- // Strongest last when multiple cells map to the same screen pixel.
- const cells=Array.from(saved,([i,v])=>[i%nx,Math.floor(i/nx),v]).sort((a,b)=>a[2]-b[2]);
- return {values,cells,count};
+ // Packet indices are stable across beam filters. Never infer membership from
+ // proximity or strength, and never borrow a peak from an unrelated beam.
+ for(const [index,track] of d.published_tracks.entries()){
+  const id=index+1,indices=new Set();
+  for(const [time,range,beam] of track){
+   const c=bin(d.x,time),r=bin(d.y,range);
+   if(c<0||r<0)continue;
+   const i=r*nx+c,v=peaks.get(beam)?.get(i);
+   if(v===undefined)continue;
+   if(!saved.has(i))saved.set(i,new Map());
+   const members=saved.get(i);
+   members.set(id,Math.max(members.get(id)??-Infinity,v));
+   indices.add(i);
+  }
+  if(indices.size)groups.push({id,size:indices.size});
+ }
+ const cells=Array.from(saved,([i,members])=>[i%nx,Math.floor(i/nx),Array.from(members)]);
+ return {values,cells,groups};
+}
+const groupColors=['#005bff','#e33a00','#00865a','#8c20e0','#c17b00','#0088b0','#c8004d','#526d00'];
+export const groupColor=id=>groupColors[id-1]??('hsl('+((id*137.508)%360).toFixed(2)+' 96% 38%)');
+export const overlapColor='#ff00de';
+export function groupBounds({x,y},cells,id){
+ let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
+ for(const [c,r,members] of cells){
+  if(!members.some(([n])=>n===id))continue;
+  left=Math.min(left,x[c]);right=Math.max(right,x[c+1]);
+  bottom=Math.min(bottom,y[r]);top=Math.max(top,y[r+1]);
+ }
+ if(!Number.isFinite(left))return null;
+ function interval(edges,lo,hi,min){
+  const span=edges.at(-1)-edges[0],mid=((lo+hi)/2-edges[0])/span;
+  const width=Math.min(1,Math.max(min,2*(hi-lo),10*(edges[1]-edges[0]))/span);
+  const start=Math.max(0,Math.min(1-width,mid-width/2));
+  return [start,start+width];
+ }
+ const [x0,x1]=interval(x,left,right,2/3600),[y0,y1]=interval(y,bottom,top,8);
+ return [x0,y0,x1,y1];
 }
 export const detectionScale=[[5,[0,191,216]],[15,[0,91,255]],[25,[157,0,209]],[35,[224,0,45]],[40,[255,101,0]]];
 export function detectionColor(db){

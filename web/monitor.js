@@ -2,7 +2,7 @@ import {age as dataAge,transferState,transferSummary,newestFirst} from './transf
 import {beamContours} from './meteor_beam_contours.mjs';
 import {InteractiveSeriesPlot,PlotControlGroup} from './lib/interactive_series.js?v=mobile-1';
 import {monitorHealth} from './health.mjs';
-import {detectionField,detectionColor,detectionScale,zenithTemperature,fitCharts,phaseChart,rawChart,meteorCharts,rtiChart,latencyChart,detectionHistory} from './monitor_data.mjs?v=restore-2';
+import {groupBounds,groupColor,overlapColor,detectionField,detectionColor,detectionScale,zenithTemperature,fitCharts,phaseChart,rawChart,meteorCharts,rtiChart,latencyChart,detectionHistory} from './monitor_data.mjs?v=restore-2';
 const $=id=>document.getElementById(id),plots=new Map(),pending=new Map();
 let telemetry,operations,rti,chosenDay='',manifest,followLive=true;
 const cardControls=new Map();
@@ -253,13 +253,22 @@ for(const id of ['detectionBeam','detectionLayer']){
 }
 const isEchoView=()=>$('detectionView').value==='echo';
 // Paint into the Rustplotlib canvas after every render, including navigation,
- // resize and changes to the grayscale limits. The saved scale stays calibrated.
+// resize and changes to the grayscale limits.
 function attachSavedCells(plot){
  const drawBase=plot.draw.bind(plot);
  plot.draw=()=>{drawBase();paintSavedCells(plot);};
+ plot.canvas.addEventListener('pointermove',event=>{
+  const rect=plot.canvas.getBoundingClientRect();
+  const x=(event.clientX-rect.left)*plot.canvas.width/rect.width;
+  const y=(event.clientY-rect.top)*plot.canvas.height/rect.height;
+  const hits=plot.groupHits.filter(([l,t,w,h])=>x>=l&&x<l+w&&y>=t&&y<t+h);
+  plot.canvas.title=hits.map(hit=>hit[4].map(([id,v])=>'Group #'+id+' · '+v.toFixed(1)+' dB').join(' / ')).join(' · ');
+ });
  paintSavedCells(plot);
 }
 function paintSavedCells(plot){
+ plot.groupHits=[];
+ plot.canvas.title='';
  const {savedCells,field}=plot.spec;
  if(!savedCells?.length)return;
  const [x0,y0,x1,y1]=plot.viewport.bounds();
@@ -273,32 +282,72 @@ function paintSavedCells(plot){
  ctx.beginPath();
  ctx.rect(left*ratio,top*ratio,width*ratio,height*ratio);
  ctx.clip();
- for(const [c,r,v] of savedCells){
+ const {focus,isolated,byGroup}=plot.spec;
+ for(const [c,r,members] of savedCells){
+  const active=focus&&members.find(([id])=>id===focus);
+  if(isolated&&!active)continue;
   const l=px(c),t=py(r+1);
-  ctx.fillStyle=detectionColor(v);
-  ctx.fillRect(l,t,Math.max(1,px(c+1)-l),Math.max(1,py(r)-t));
+  const db=isolated?active[1]:Math.max(...members.map(([,v])=>v));
+  ctx.fillStyle=byGroup?(members.length>1?overlapColor:groupColor(members[0][0])):detectionColor(db);
+  const w=Math.max(1,px(c+1)-l),h=Math.max(1,py(r)-t);
+  ctx.fillRect(l,t,w,h);
+  plot.groupHits.push([l,t,w,h,members]);
  }
  ctx.restore();
 }
 const modeCaption=$('detectionCaption').textContent;
 const key=$('detectionKey');
-for(const [db] of detectionScale){
- const item=document.createElement('span'),chip=document.createElement('i');
- chip.style.cssText='display:inline-block;width:1.3em;height:.8em;margin:0 .3em 0 .8em;background:'+detectionColor(db);
- item.append(chip,String(db)+(db===40?'+':''));
- key.append(item);
+const picker=$('meteorGroup'),isolate=$('isolateGroup');
+function updateGroupKey(groups,focus,byGroup){
+ key.replaceChildren();
+ function swatch(color,label){
+  const item=document.createElement('span'),chip=document.createElement('i');
+  item.style.whiteSpace='nowrap';
+  chip.style.cssText='display:inline-block;width:1em;height:.8em;margin:0 .3em 0 .8em;background:'+color;
+  item.append(chip,label);
+  key.append(item);
+ }
+ if(byGroup){
+  key.append('Saved groups');
+  for(const {id} of groups.slice(0,24))swatch(groupColor(id),'#'+id);
+  if(groups.length>24)key.append(' · '+(groups.length-24)+' more');
+  swatch(overlapColor,'Shared cell');
+ }else{
+  key.append('Peak SNR (dB)');
+  for(const [db] of detectionScale)swatch(detectionColor(db),String(db)+(db===40?'+':''));
+ }
+ if(focus)key.append(' · Inspecting #'+focus+' · updates paused');
 }
+function focusGroup(){
+ const plot=plots.get('detectionOriginal');
+ if(!plot?.spec.savedCells)return;
+ const bounds=groupBounds(plot.spec.field,plot.spec.savedCells,Number(picker.value));
+ plot.viewport.reset();
+ if(bounds)plot.viewport.zoom_box(...bounds);
+ void drawDetectionOverview();
+ if(!bounds)void refreshDetectionOverview();
+}
+picker.onchange=focusGroup;
+for(const [button,step] of [['prevGroup',-1],['nextGroup',1]]){
+ $(button).onclick=()=>{
+  const n=picker.options.length-1;
+  if(!n)return;
+  picker.selectedIndex=picker.selectedIndex===0?(step===1?1:n):1+(picker.selectedIndex-1+step+n)%n;
+  focusGroup();
+ };
+}
+isolate.onchange=$('meteorColor').onchange=()=>void drawDetectionOverview();
 let modePacket;
 function showDownload(file){
  $('mfDownload').href='detection/'+file;
  $('mfDownload').hidden=false;
 }
 async function refreshDetectionOverview(){
- if(isEchoView())return;
+ if(isEchoView()||picker.value)return;
  const view=$('detectionView').value,file=view==='live'?'overview.json':'mesomode.json';
  try{
   const packet=await json('detection/'+file);
-  if(view!==$('detectionView').value)return;
+  if(view!==$('detectionView').value||picker.value)return;
   modePacket=packet;
   await drawDetectionOverview();
   if(view===$('detectionView').value)showDownload(file);
@@ -307,11 +356,21 @@ async function refreshDetectionOverview(){
 async function drawDetectionOverview(){
  const d=modePacket;if(!d||isEchoView())return;
  const selected=$('detectionOverviewBeam').value;
- const {values,cells,count}=detectionField(d,selected);
+ const {values,cells,groups}=detectionField(d,selected);
+ const count=groups.length,byGroup=$('meteorColor').value==='group';
+ const focus=Number(picker.value);
+ if(byGroup)cells.sort((a,b)=>a[2].length-b[2].length);
+ else cells.sort((a,b)=>Math.max(...a[2].map(m=>m[1]))-Math.max(...b[2].map(m=>m[1])));
+ picker.replaceChildren(new Option('All groups',''),...groups.map(({id,size})=>new Option('#'+id+' · '+size+' cells',String(id))));
+ picker.value=focus?String(focus):'';
+ $('prevGroup').disabled=$('nextGroup').disabled=!count;
+ isolate.disabled=!focus;
+ if(!focus)isolate.checked=false;
+ updateGroupKey(groups,focus,byGroup);
  await draw('detectionOriginal',{
   bounds:[d.x[0],d.y[0],d.x.at(-1),d.y.at(-1)],xlabel:'Time (UTC)',ylabel:'Slant range (km)',
   utc_origin_seconds:d.epoch_unix_s,
-  series:[],savedCells:cells,
+  series:[],savedCells:cells,focus,isolated:isolate.checked,byGroup,
   field:{x:d.x,y:d.y,values,limits:[d.display_floor_db,20],palette:'gray_r',missing_color:'#e1e9ef',label:'Search peak above background (dB)'}
  });
  const seconds=d.end_unix_s-d.epoch_unix_s;
@@ -319,9 +378,17 @@ async function drawDetectionOverview(){
  $('detectionOverviewStatus').classList.toggle('stale',Date.now()/1000-d.end_unix_s>900);
  message('detectionOverviewStatus',`${utc(d.epoch_unix_s)} to ${utc(d.end_unix_s).slice(11)} · ${seconds.toFixed(1)} s · ${count} saved detections in view${delay}`);
 }
-$('detectionOverviewBeam').onchange=()=>void drawDetectionOverview().catch(e=>message('detectionOverviewStatus',e.message));
+$('detectionOverviewBeam').onchange=()=>{
+ const d=modePacket;
+ if(picker.value&&d&&!detectionField(d,$('detectionOverviewBeam').value).groups.some(g=>g.id===Number(picker.value))){
+  picker.value='';
+  plots.get('detectionOriginal')?.viewport.reset();
+ }
+ void drawDetectionOverview().catch(e=>message('detectionOverviewStatus',e.message));
+};
 $('detectionView').onchange=()=>{
  const echo=isEchoView();
+ picker.value='';
  modePacket=null;$('mfDownload').hidden=true;
  for(const id of ['detectionEchoControls','detectionStatus','detectionReview'])$(id).hidden=!echo;
  for(const id of ['detectionOverviewControls','detectionOverviewStatus'])$(id).hidden=echo;

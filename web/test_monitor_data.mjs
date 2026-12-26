@@ -44,13 +44,18 @@ assert.deepEqual(meteor.east.series[1].points,[[0,1],[2,3]],'Saved r0 is at mean
 assert.deepEqual(meteor.east.series[0].errors,[.2,.2]);
 console.log('Sky density, bright phase wraps, health bars, complex raw I/Q and saved-fit timing checks passed.');
 
-import {detectionField,detectionColor} from './monitor_data.mjs';
+import {detectionField,detectionColor,groupBounds,groupColor} from './monitor_data.mjs';
 const mode={x:[0,1,1.5],y:[60,61,62],display_floor_db:5,
  beams:[{beam:0,coverage:[1,1],cells:[[0,0,8],[1,1,19]]},
         {beam:1,coverage:[1,0],cells:[[0,0,33],[0,1,12]]}],
  published_tracks:[[[0,60,0],[.2,60.2,0],[1,61,0]],[[.4,61,1]],[[1.5,61,0]]]};
-assert.deepEqual(detectionField(mode,'all'),{values:[33,5,12,19],cells:[[0,0,8],[0,1,12],[1,1,19]],count:2});
-assert.deepEqual(detectionField(mode,'1'),{values:[33,null,12,null],cells:[[0,1,12]],count:1});
+assert.deepEqual(detectionField(mode,'all'),{values:[33,5,12,19],cells:[[0,0,[[1,8]]],[1,1,[[1,19]]],[0,1,[[2,12]]]],groups:[{id:1,size:2},{id:2,size:1}]});
+assert.deepEqual(detectionField(mode,'1'),{values:[33,null,12,null],cells:[[0,1,[[2,12]]]],groups:[{id:2,size:1}]});
 assert.deepEqual(detectionField({...mode,published_tracks:[[[1.2,61,1]]]},'all').cells,[]);
 assert.equal(detectionColor(50),detectionColor(40));
 assert.notEqual(detectionColor(6),detectionColor(14));
+const shared=detectionField({...mode,published_tracks:[...mode.published_tracks,[[0,60,1]]]},'all');
+assert.deepEqual(shared.cells[0],[0,0,[[1,8],[4,33]]]);
+assert.equal(groupBounds(mode,shared.cells,3),null);
+assert.deepEqual(groupBounds(mode,shared.cells,1),[0,0,1,1]);
+assert.notEqual(groupColor(1),groupColor(9));
