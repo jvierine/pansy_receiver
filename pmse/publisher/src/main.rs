@@ -593,7 +593,47 @@ impl Publisher {
         result["sidecar"] = json!(format!("gui-data-{day}.h5"));
         Ok(result)
     }
+    // Recovery must work even on an idle cycle. Use the last published day
+    // rather than scanning native spectra or changing scientific checkpoints.
+    fn recover_missing_manifest(&self) -> Result<()> {
+        let root = &self.cfg.output;
+        let manifest = root.join("manifest.json");
+        if manifest.try_exists()? {
+            return Ok(());
+        }
+        let index = read_json(&root.join("monitor-overview.json"))?;
+        let day = index["selected_day"]
+            .as_str()
+            .ok_or("missing overview date")?;
+        day_bounds(day)?;
+        let packet = read_json(&root.join(format!("days/{day}.json")))?;
+        let frames = packet["frames"].as_array().ok_or("missing frames")?;
+        if frames.is_empty()
+            || packet["selected_day"] != day
+            || packet["frame_count"] != frames.len()
+            || packet["available_days"] != index["available_days"]
+            || packet["available_days"].as_array().and_then(|v| v.last())
+                != Some(&index["selected_day"])
+            || packet["revision"].as_str().unwrap_or_default().is_empty()
+        {
+            return Err("inconsistent daily packet for manifest recovery".into());
+        }
+        if self.cfg.sidecar.is_some() {
+            let name = format!("gui-data-{day}.h5");
+            let bytes = stamp(&root.join(&name))?.bytes;
+            let sidecar = read_json(&root.join(format!("{name}.index.json")))?;
+            if bytes == 0 || packet["sidecar"] != name || sidecar["signature"][1] != bytes {
+                return Err("inconsistent HDF5 for manifest recovery".into());
+            }
+        }
+        if !manifest.try_exists()? {
+            atomic_json(&manifest, &packet)?;
+            eprintln!("restored missing manifest from {day}");
+        }
+        Ok(())
+    }
     fn cycle(&mut self) -> Result<()> {
+        self.recover_missing_manifest()?;
         let began = Instant::now();
         let old_state = serde_json::to_vec(&self.state)?;
         let mut dirty = self.state.pending_days.clone();
@@ -883,6 +923,43 @@ mod tests {
         restarted.cycle().unwrap();
         assert_eq!(stamp(&f.0.join("output/manifest.json")).unwrap(), before);
         assert!(restarted.verification.is_none());
+    }
+    #[test]
+    fn missing_manifest_recovers_on_idle_cycle_only_from_valid_day() {
+        let f = Fixture::new();
+        let key = day_bounds("2026-11-02").unwrap().0;
+        let name = f.hint(b"good", &[packet(key, "v1")]);
+        f.native(&name, b"good");
+        let mut p = Publisher::new(f.config());
+        p.cycle().unwrap();
+        p.cycle().unwrap();
+        let output = f.0.join("output");
+        let manifest = output.join("manifest.json");
+        let daily = f.day("2026-11-02");
+        fs::remove_file(&manifest).unwrap();
+        atomic_json(
+            &output.join("monitor-overview.json"),
+            &json!({"selected_day":"2026-11-02","available_days":["2026-11-01"]}),
+        )
+        .unwrap();
+        assert!(p.cycle().is_err());
+        assert!(!manifest.exists());
+        atomic_json(
+            &output.join("monitor-overview.json"),
+            &json!({"selected_day":"2026-11-02","available_days":["2026-11-02"]}),
+        )
+        .unwrap();
+        p.cfg.sidecar = Some(("python".into(), "unused".into()));
+        assert!(p.cycle().is_err());
+        assert!(!manifest.exists());
+        fs::write(output.join("gui-data-2026-11-02.h5"), b"data").unwrap();
+        atomic_json(
+            &output.join("gui-data-2026-11-02.h5.index.json"),
+            &json!({"signature":[0,4,0]}),
+        )
+        .unwrap();
+        p.cycle().unwrap();
+        assert_eq!(read_json(&manifest).unwrap(), daily);
     }
     #[test]
     fn same_size_wrong_native_does_not_become_ready() {
