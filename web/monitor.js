@@ -1,3 +1,6 @@
+import catalogue from './iau_showers.json' with {type:'json'};
+import {showerOverlay} from './showers.mjs';
+let updateShowers;
 import {age as dataAge,transferState,transferSummary,newestFirst} from './transfer.mjs';
 import {beamContours} from './meteor_beam_contours.mjs';
 import {InteractiveSeriesPlot,PlotControlGroup} from './lib/interactive_series.js?v=mobile-1';
@@ -75,6 +78,10 @@ async function renderTelemetry(data,checking=false){
   telemetry=data;checkingTelemetry=checking;freshness();renderHealth();
   const fits=fitCharts(data);
   for(const [id,select] of [['counts','counts'],['speed','speed'],['radiant','radiant']])await attempt(id,()=>draw(id,fits[select]));
+  if(plots.has('radiant'))await attempt('showerInfo',()=>{
+   updateShowers??=showerOverlay(plots.get('radiant'),catalogue);
+   updateShowers(data.generated_unix_s);
+  });
   await attempt('phase',()=>draw('phase',phaseChart(data)));
   if(data.meteor){const m=data.meteor;message('meteorStatus',utc(m.time_unix_s));
    const views=meteorCharts(m),ids={east:'meteorEast',north:'meteorNorth',up:'meteorUp',ground:'meteorGround',signal:'meteorSignal',doppler:'meteorDoppler'};

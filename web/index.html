@@ -3,10 +3,10 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PANSY Receiver Monitor</title>
 <link rel="icon" href="favicon.svg"><link rel="stylesheet" href="assets/monitor.543090408c050959.css">
-<link rel="modulepreload" href="assets/monitor.edd7eae703567f53.js">
+<link rel="modulepreload" href="assets/monitor.3bc038a7e152577e.js">
 <link rel="modulepreload" href="pkg/releases/b176bfd865b75a9a/rustplotlib_web.js">
 <link rel="preload" href="pkg/releases/b176bfd865b75a9a/rustplotlib_web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
-<script type="module" src="assets/monitor.edd7eae703567f53.js"></script>
+<script type="module" src="assets/monitor.3bc038a7e152577e.js"></script>
 </head><body>
 <header><div><h1>PANSY Receiver Monitor</h1><p>Syowa, Antarctica · <span id="utc">UTC</span></p></div>
 <nav><a href="/rvd/">PMSE Explorer ↗</a><a href="#operations">Operations</a><button id="refresh" type="button">Refresh</button></nav>
@@ -47,7 +47,10 @@
 <section class="card"><div class="heading"><h2>PMSE · zenith</h2><label>UTC day <select id="day" aria-label="PMSE UTC day"></select></label></div>
 <p id="pmseStatus" class="caption">Loading mode summaries…</p><div id="rti" class="plot"></div><p class="caption">Peak retained SNR · 50–120 km. Missing or unretained cells use the zero-level color. <a href="/rvd/">All five beams and radar imaging ↗</a></p></section>
 <section class="card"><h2>Processing latency</h2><div id="processing" class="plot"></div><p class="caption">Stage lag at source report time: green below 12 hours, red at 12 hours or more. Event-driven stages can age during quiet periods. Receiver faults, disk pressure and stale reports are checked separately in the health summary.</p></section>
-<section class="card"><h2>Latest 24 hours · fitted radiants</h2><div id="radiant" class="plot"></div><p class="caption">Hammer equal-area map · logarithmic count density · apex (270°) at center.</p></section>
+<section class="card"><h2>Latest 24 hours · fitted radiants</h2><label>IAU showers <select id="showerMode"><option value="off">Hidden</option><option value="established">Established</option><option value="both">Established + working list</option></select></label>
+<div id="radiant" class="plot"></div><p class="caption">Hammer equal-area map · logarithmic count density · apex (270°) at center.</p>
+<details class="caption" id="showerInfo" hidden><summary></summary>
+<a href="https://www.ta3.sk/IAUC22DB/MDC2022/">IAU Meteor Data Center</a> · Catalogue radiants at the 24-hour midpoint, using activity intervals or ±5° around peak when unavailable. Coordinates are solar-centered longitude and ecliptic latitude. Zoom for crowded labels.<ul></ul></details></section>
 <section class="card"><h2>Latest 24 hours · fitted meteor counts</h2><div id="counts" class="plot"></div></section>
 <section class="card full"><h2>Full dataset · meteor detections</h2><p id="historyStatus" class="caption">Loading full-dataset count history…</p><div id="detectionHistory" class="plot"></div><p class="caption">Daily meteor head-echo detections across the archived dataset. The latest day may be incomplete; unreported days remain gaps.</p></section>
 <section class="card full"><div class="heading"><h2>Latest fitted meteor · event diagnostics</h2><span id="meteorStatus" class="caption"></span></div>
